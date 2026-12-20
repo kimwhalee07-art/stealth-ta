@@ -18,40 +18,66 @@ export function TermsModal({ onClose }: TermsModalProps) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header-row">
+      <div className="modal" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
-            <Shield size={16} color="var(--navy)" style={{ flexShrink: 0 }} />
-            <h2 className="card-title">이용 안내 및 자료·개인정보 처리 원칙</h2>
+            <Shield size={16} color="var(--blue)" style={{ flexShrink: 0 }} />
+            <h2 className="modal-title">이용 약관 및 자료 처리 원칙</h2>
           </div>
           <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="닫기">
             <X size={18} />
           </button>
         </div>
 
-        <div className="modal-body-scroll card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13, color: 'var(--text-secondary)' }}>
-          <div style={{ padding: 12, background: 'var(--bg-subtle)', borderRadius: 4, border: '1px solid var(--border-subtle)', fontWeight: 600, color: 'var(--text-primary)' }}>
-            업로드 자료의 적법 이용 권한은 강사에게 있음 · 원본 PDF 즉시 파기 · 시험지 사진 1년 보관 후 자동 파기 · AI 학습 보조용
+        <div className="modal-body">
+          <div
+            style={{
+              padding: 12,
+              background: 'var(--surface-3)',
+              borderRadius: 8,
+              border: '1px solid var(--border)',
+              fontWeight: 600,
+              fontSize: 13,
+              color: 'var(--text)',
+            }}
+          >
+            업로드한 자료의 적법한 이용 권한은 강사 본인에게 있습니다.
           </div>
-          <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <ul
+            style={{
+              margin: 0,
+              paddingLeft: 18,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              fontSize: 13,
+              color: 'var(--text-2)',
+              lineHeight: 1.65,
+            }}
+          >
             <li>
-              <strong>저작권 및 적법 이용 권한:</strong> 시험지·답지 파일 업로드에 대한 적법한 이용 권한은 강사 본인에게 있으며, 시중 교재 원문 텍스트나 이미지는 DB에 보관하지 않습니다.
+              <strong>저작권 및 이용 권한:</strong> 시험지·답지 파일에 대한 적법한 이용 권한은 강사 본인에게
+              있으며, 시중 교재의 원문 문장이나 이미지는 저장하지 않습니다.
             </li>
             <li>
-              <strong>원본 PDF 즉시 파기:</strong> 업로드된 시험지·답지 PDF는 서버에서 문항 메타데이터(문항번호·단원명·난이도·정답·AI 재작성 핵심 풀이/함정 요약)만 1회 추출한 직후 메모리에서 즉시 파기합니다.
+              <strong>시험지·답지 파일:</strong> 업로드한 파일은 문항 번호·단원·난이도·정답·핵심 풀이 요약을
+              정리한 뒤 바로 삭제합니다.
             </li>
             <li>
-              <strong>시험지 사진 1년 보관 후 자동 파기:</strong> 학생 시험지 사진은 강사별 격리 Private Storage에 저장되며 60초 Signed URL로만 열람됩니다. 기본 보관 기한은 1년이며, 강사가 언제든 [즉시 삭제]할 수 있습니다.
+              <strong>학생 시험지 사진:</strong> 학생 시험지 사진은 강사별로 분리해 보관하며, 1년 뒤 자동으로
+              삭제됩니다. 강사가 필요할 때 언제든지 바로 삭제할 수 있습니다.
             </li>
             <li>
-              <strong>개인정보 익명 치환 및 비공개 메모 분리:</strong> 외부 AI API 호출 전 학생 실명·전화번호는 익명 토큰으로 치환 후 복원되며, 강사 비공개 메모(메모2)는 물리 분리 저장되어 문자 생성 프롬프트에 절대 포함되지 않습니다.
+              <strong>학생 정보 보호:</strong> 외부 AI로 내용을 보낼 때는 학생 이름과 전화번호를 가려서 보내고,
+              강사 비공개 메모(메모 2)는 학부모 문자에 사용하지 않습니다.
             </li>
             <li>
-              <strong>AI 학습 보조용:</strong> 판독이 불확실한 답안은 추측하지 않고 &apos;판독 보류&apos;로 표시하며, 최종 발송 판단과 확인은 강사가 직접 수행합니다.
+              <strong>AI 보조 사용:</strong> 판독이 어려운 답안은 임의로 추정하지 않고 &lsquo;판독 보류&rsquo;로
+              표시합니다. 문자의 발송 여부와 최종 내용 확인은 강사 본인이 합니다.
             </li>
           </ul>
         </div>
-        <div className="modal-sticky-footer">
+        <div className="modal-foot">
           <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>
             확인
           </button>

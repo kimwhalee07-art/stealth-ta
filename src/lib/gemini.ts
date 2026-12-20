@@ -8,7 +8,44 @@ import {
   Student,
   SubjectPreset,
   TeacherSettings,
+  getSubjectLabel,
 } from './types';
+
+/**
+ * 무료 티어 키에서 실제 호출 가능한 모델 (2026-12-21 실측)
+ * - gemini-4-helium  : 응답 확인(추론 thinking 토큰 포함), PDF 파싱·풀이 분석에 사용
+ * - gemini-3.8-flash : 응답 확인(무료 티어 간헐 지연/503 있음), 예비 모델
+ * - gemini-3.5-flash-lite : 응답 확인(빠름), 학부모 문자 생성에 사용
+ * 무료 티어에서 gemini-4-carbon / neon / gemini-pro-latest / gemini-3.1-pro-preview 는
+ * limit: 0 (RESOURCE_EXHAUSTED)으로 호출 불가.
+ */
+export const GEMINI_MODELS = {
+  parse: ['gemini-4-helium', 'gemini-3.8-flash'],
+  analysis: ['gemini-4-helium', 'gemini-3.8-flash'],
+  sms: ['gemini-3.5-flash-lite'],
+} as const;
+
+const SUBJECT_HINTS: Record<string, string> = {
+  korean:
+    '국어: 지문 근거·선지 대조, 화자/표현상 특징, 문법·매체 개념, 오독 지점 중심으로 설명하세요.',
+  math: '수학: 단원 개념, 계산 실수 지점, 조건 해석, 풀이 단계 누락 중심으로 설명하세요.',
+  english:
+    '영어: 어휘·어법·빈칸·순서·삽입 등 유형별 근거 문장과 오답 함정 중심으로 설명하세요.',
+  history:
+    '한국사: 시대 순서, 사건·인물·정책의 인과 관계, 사료 해석의 핵심 근거 중심으로 설명하세요.',
+  social:
+    '사회(통합사회·사회탐구): 개념 정의, 자료 해석, 제도·이론 비교와 사례 적용 중심으로 설명하세요.',
+  science:
+    '과학(통합과학·물리·화학·생명·지구과학): 개념 원리, 단위·부호, 실험·그래프 해석 중심으로 설명하세요.',
+  essay:
+    '논술: 논제 파악, 주장·근거의 타당성, 논리 전개와 반론 처리 중심으로 설명하세요.',
+};
+
+export function getSubjectHint(subject: SubjectPreset | undefined | null): string {
+  if (subject && SUBJECT_HINTS[subject]) return SUBJECT_HINTS[subject];
+  const label = getSubjectLabel(subject);
+  return `${label} 과목의 특성에 맞게 핵심 개념, 조건 해석, 오답 원인 중심으로 설명하세요.`;
+}
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -20,71 +57,117 @@ export function isGeminiConfigured(): boolean {
   return Boolean(process.env.GEMINI_API_KEY);
 }
 
+type GenParts = Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>;
+
 /**
- * Step 1: 시험지·답지 PDF 1회 파싱 → 문항 메타데이터만 추출
+ * 모델 폴백 체인: 앞 모델이 실패(부하/한도/지연)하면 다음 모델로 재시도합니다.
+ */
+async function generateTextWithFallback(
+  client: GoogleGenAI,
+  models: readonly string[],
+  parts: GenParts,
+  options?: { maxOutputTokens?: number }
+): Promise<{ text: string; modelUsed: string } | null> {
+  for (const model of models) {
+    try {
+      const response = await client.models.generateContent({
+        model,
+        contents: [{ role: 'user', parts }],
+        ...(options?.maxOutputTokens
+          ? { config: { maxOutputTokens: options.maxOutputTokens } }
+          : {}),
+      });
+      const text = (response.text || '').trim();
+      if (text) return { text, modelUsed: model };
+    } catch (err) {
+      console.error(`[gemini] ${model} 호출 실패, 다음 모델 시도:`, err);
+    }
+  }
+  return null;
+}
+
+/** 텍스트에서 JSON 배열만 추출 (코드펜스/설명 문장이 섞여도 동작) */
+function extractJsonArray(raw: string): unknown[] | null {
+  const cleaned = raw.replace(/```(?:json)?/gi, '').trim();
+  try {
+    const direct = JSON.parse(cleaned);
+    if (Array.isArray(direct)) return direct;
+  } catch {
+    // 아래에서 괄호 범위 추출 시도
+  }
+  const start = cleaned.indexOf('[');
+  const end = cleaned.lastIndexOf(']');
+  if (start >= 0 && end > start) {
+    try {
+      const parsed = JSON.parse(cleaned.slice(start, end + 1));
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
+function normalizeQuestions(rawList: unknown[]): ExamQuestion[] {
+  const list = rawList.filter((q): q is Record<string, unknown> => Boolean(q && typeof q === 'object'));
+  if (list.length === 0) return [];
+  return list.map((q, idx) => ({
+    questionNumber: Number(q.questionNumber) || idx + 1,
+    unitName: String(q.unitName || '핵심 단원'),
+    difficulty: (['하', '중', '상', '최상'].includes(String(q.difficulty))
+      ? String(q.difficulty)
+      : '중') as ExamQuestion['difficulty'],
+    correctAnswer: String(q.correctAnswer ?? ''),
+    points: Number(q.points) || Math.round((100 / list.length) * 10) / 10,
+    solutionTrapSummary: String(q.solutionTrapSummary || ''),
+  }));
+}
+
+/**
+ * Step 1: 시험지·답지 PDF 1회 분석 → 문항 정보만 추출
  * 원본 PDF 버퍼는 이 함수 종료 즉시 메모리에서 참조 해제(보관 금지).
  */
 export async function parseExamPdfMetadata(params: {
   pdfBuffer: Buffer;
   fileName: string;
   subject: SubjectPreset;
-}): Promise<{ questions: ExamQuestion[]; usedGemini: boolean }> {
+}): Promise<{ questions: ExamQuestion[]; usedGemini: boolean; modelUsed?: string }> {
   const client = getGeminiClient();
 
   if (client) {
-    try {
-      const base64 = params.pdfBuffer.toString('base64');
-      const prompt = `당신은 한국 중·고등 학원 시험지 메타데이터 추출기입니다.
-첨부된 시험지/답지 PDF를 1회 분석해 시중 교재 원문 문장이나 이미지를 그대로 복제하지 말고, 아래 JSON 배열 스키마로 문항 메타데이터만 추출하세요.
+    const base64 = params.pdfBuffer.toString('base64');
+    const subjectLabel = getSubjectLabel(params.subject);
+    const prompt = `당신은 한국 중·고등 학원 시험지 문항 정리 도구입니다.
+첨부된 시험지/답지 PDF를 분석해 시중 교재 원문 문장이나 이미지를 그대로 복제하지 말고, 아래 JSON 배열 형식으로 문항 정보만 추출하세요.
+과목: ${subjectLabel} (${getSubjectHint(params.subject)})
+각 항목:
 - questionNumber (정수, 1부터 시작)
 - unitName (단원명, 짧게)
 - difficulty ('하' | '중' | '상' | '최상')
 - correctAnswer (정답 문자열)
 - points (배점 숫자, 합계 100 기준 추정)
-- solutionTrapSummary (AI가 새로 작성한 핵심 풀이/함정 요약 1~2문장, 원문 복제 금지)
+- solutionTrapSummary (핵심 풀이/함정 요약 1~2문장, 원문 복제 금지)
 
 반드시 순수 JSON 배열만 출력하세요.`;
 
-      const response = await client.models.generateContent({
-        model: 'gemini-3.8-flash',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: prompt },
-              {
-                inlineData: {
-                  mimeType: 'application/pdf',
-                  data: base64,
-                },
-              },
-            ],
-          },
-        ],
-      });
+    const result = await generateTextWithFallback(client, GEMINI_MODELS.parse, [
+      { text: prompt },
+      { inlineData: { mimeType: 'application/pdf', data: base64 } },
+    ]);
 
-      const raw = (response.text || '').trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-      const parsed = JSON.parse(raw) as ExamQuestion[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return {
-          usedGemini: true,
-          questions: parsed.map((q, idx) => ({
-            questionNumber: Number(q.questionNumber) || idx + 1,
-            unitName: String(q.unitName || '핵심 단원'),
-            difficulty: (['하', '중', '상', '최상'].includes(q.difficulty) ? q.difficulty : '중') as ExamQuestion['difficulty'],
-            correctAnswer: String(q.correctAnswer || ''),
-            points: Number(q.points) || Math.round((100 / parsed.length) * 10) / 10,
-            solutionTrapSummary: String(q.solutionTrapSummary || ''),
-          })),
-        };
+    if (result) {
+      const parsed = extractJsonArray(result.text);
+      if (parsed) {
+        const questions = normalizeQuestions(parsed);
+        if (questions.length > 0) {
+          return { usedGemini: true, modelUsed: result.modelUsed, questions };
+        }
       }
-    } catch (err) {
-      console.error('[parseExamPdfMetadata] Gemini fallback:', err);
     }
   }
 
-  // GEMINI_API_KEY 미설정 또는 파싱 폴백 시 과목별 구조화 메타데이터 반환
-  const templates: Record<SubjectPreset, ExamQuestion[]> = {
+  // GEMINI_API_KEY 미설정 또는 폴백 시 과목별 구조화 문항 반환
+  const templates: Record<string, ExamQuestion[]> = {
     math: [
       { questionNumber: 1, unitName: '함수의 극한', difficulty: '하', correctAnswer: '4', points: 15, solutionTrapSummary: '0/0 부정형 인수분해 약분 후 대입. 부호 실수 주의.' },
       { questionNumber: 2, unitName: '미분계수와 도함수', difficulty: '중', correctAnswer: '-2', points: 15, solutionTrapSummary: '미분계수 정의식 h 계수 맞춤 필수.' },
@@ -104,6 +187,28 @@ export async function parseExamPdfMetadata(params: {
       { questionNumber: 3, unitName: '현대시 표현상 특징', difficulty: '중', correctAnswer: '1', points: 25, solutionTrapSummary: '화자의 정서 변화 지점과 시상 전개 방식 확인.' },
       { questionNumber: 4, unitName: '고전소설 서술 특징', difficulty: '중', correctAnswer: '3', points: 25, solutionTrapSummary: '인물 호칭 변화에 따른 발화 주체 구분 필수.' },
     ],
+    history: [
+      { questionNumber: 1, unitName: '고대 국가의 성장', difficulty: '하', correctAnswer: '2', points: 25, solutionTrapSummary: '시대 순서와 주요 왕·정책 대응 관계 확인.' },
+      { questionNumber: 2, unitName: '삼국 통일과 남북국', difficulty: '중', correctAnswer: '4', points: 25, solutionTrapSummary: '사료의 화자·시점을 먼저 판별.' },
+      { questionNumber: 3, unitName: '고려의 통치 체제', difficulty: '중', correctAnswer: '1', points: 25, solutionTrapSummary: '중앙·지방 제도의 목적과 시행 시기 구분.' },
+      { questionNumber: 4, unitName: '조선 후기 사회 변동', difficulty: '상', correctAnswer: '5', points: 25, solutionTrapSummary: '경제·신분 변화가 정치·사상에 미친 영향 연결.' },
+    ],
+    social: [
+      { questionNumber: 1, unitName: '자연과 인간', difficulty: '하', correctAnswer: '3', points: 25, solutionTrapSummary: '자연관 변화와 기술 발달의 관계 파악.' },
+      { questionNumber: 2, unitName: '시장과 경제 활동', difficulty: '중', correctAnswer: '2', points: 25, solutionTrapSummary: '수요·공급 변동 요인과 균형 가격 변화 추론.' },
+      { questionNumber: 3, unitName: '정의와 법', difficulty: '중', correctAnswer: '4', points: 25, solutionTrapSummary: '정의론 구분과 사례 적용.' },
+      { questionNumber: 4, unitName: '문화와 다양성', difficulty: '상', correctAnswer: '1', points: 25, solutionTrapSummary: '문화 상대주의와 보편 윤리의 한계 비교.' },
+    ],
+    science: [
+      { questionNumber: 1, unitName: '물질의 규칙성', difficulty: '하', correctAnswer: '2', points: 25, solutionTrapSummary: '원소 주기율표와 화학 결합의 관계 확인.' },
+      { questionNumber: 2, unitName: '역학과 에너지', difficulty: '중', correctAnswer: '4', points: 25, solutionTrapSummary: '힘의 합성·에너지 보존 식의 단위·부호 주의.' },
+      { questionNumber: 3, unitName: '세포와 물질대사', difficulty: '중', correctAnswer: '3', points: 25, solutionTrapSummary: '효소 작용 조건과 ATP 사용 과정 구분.' },
+      { questionNumber: 4, unitName: '지구 시스템과 변화', difficulty: '상', correctAnswer: '5', points: 25, solutionTrapSummary: '판 경계 유형과 지각 변동 양상 대응.' },
+    ],
+    essay: [
+      { questionNumber: 1, unitName: '논제 분석', difficulty: '중', correctAnswer: '예시', points: 40, solutionTrapSummary: '논제의 핵심 개념어와 논증 방향 정리 필요.' },
+      { questionNumber: 2, unitName: '근거 제시와 반론', difficulty: '상', correctAnswer: '예시', points: 60, solutionTrapSummary: '주장에 대한 반론과 재반박 구조 필요.' },
+    ],
   };
 
   return {
@@ -113,58 +218,54 @@ export async function parseExamPdfMetadata(params: {
 }
 
 /**
- * Step 3-A: 풀이 원인 분석 (Pro/Thinking급 모델 사용, 판독 불가 시 '판독 보류' — 추측 금지)
+ * Step 3-A: 풀이 원인 분석 (추론 모델 사용, 판독 불가 시 '판독 보류' — 추측 금지)
  */
 export async function analyzeSolutionCauses(params: {
   exam: Exam;
   student: Student;
   existingAnalyses: QuestionAnalysis[];
   pageImagesBase64?: string[];
+  subject?: SubjectPreset;
 }): Promise<{ analyses: QuestionAnalysis[]; usedGemini: boolean; modelUsed: string }> {
   const client = getGeminiClient();
-  const modelUsed = 'gemini-3.8-flash';
+  const subjectHint = getSubjectHint(params.subject);
 
   if (client) {
-    try {
-      const rawPrompt = `당신은 중소학원 강사를 보조하는 채점·오답 원인 분석기입니다.
-학생 [[STUDENT_NAME]]의 시험(${params.exam.title}) 문항 메타데이터와 답안 기록을 바탕으로 틀린 문항의 원인을 분석하세요.
+    const rawPrompt = `당신은 중소학원 강사를 보조하는 채점·오답 원인 분석기입니다.
+학생 [[STUDENT_NAME]]의 시험(${params.exam.title}) 문항 정보와 답안 기록을 바탕으로 틀린 문항의 원인을 분석하세요.
+과목 지침: ${subjectHint}
 
 절대 규칙:
 1. 글씨가 흐리거나 지우개 자국 등으로 판독이 불확실하면 절대 추측하지 말고 errorType="판독 보류", status="HOLD_ILLEGIBLE", causeSummary="판독 보류 — 강사 직접 확인 필요"로 출력하세요.
 2. errorType은 반드시 '계산 실수' | '개념 부족' | '백지' | '판독 보류' 중 하나만 사용하세요.
-3. 문항 메타데이터: ${JSON.stringify(params.exam.questions)}
-4. 현재 채점/오답 입력: ${JSON.stringify(params.existingAnalyses)}
+3. 이미 정답으로 표시된 문항은 errorType="정답", isCorrect=true 로 유지하세요.
+4. 문항 정보: ${JSON.stringify(params.exam.questions)}
+5. 현재 채점/오답 입력: ${JSON.stringify(params.existingAnalyses)}
 
 순수 JSON 배열만 출력하세요:
 [{"questionNumber":1,"studentAnswer":"","isCorrect":false,"errorType":"개념 부족","causeSummary":"","status":"ANALYZED"}]`;
 
-      const { anonymizedText, mapping } = anonymizePii(rawPrompt, params.student.name, params.student.parentPhone);
+    const { anonymizedText, mapping } = anonymizePii(
+      rawPrompt,
+      params.student.name,
+      params.student.parentPhone
+    );
 
-      const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
-        { text: anonymizedText },
-      ];
-      for (const img of (params.pageImagesBase64 || []).slice(0, 3)) {
-        const cleaned = img.replace(/^data:image\/\w+;base64,/, '');
-        if (cleaned) {
-          parts.push({ inlineData: { mimeType: 'image/jpeg', data: cleaned } });
-        }
+    const parts: GenParts = [{ text: anonymizedText }];
+    for (const img of (params.pageImagesBase64 || []).slice(0, 3)) {
+      const cleaned = img.replace(/^data:image\/\w+;base64,/, '');
+      if (cleaned) {
+        parts.push({ inlineData: { mimeType: 'image/jpeg', data: cleaned } });
       }
+    }
 
-      const response = await client.models.generateContent({
-        model: modelUsed,
-        contents: [{ role: 'user', parts }],
-      });
-
-      const restored = restorePii((response.text || '').trim(), mapping)
-        .replace(/^```json\s*/i, '')
-        .replace(/```$/, '')
-        .trim();
-      const parsed = JSON.parse(restored) as QuestionAnalysis[];
-      if (Array.isArray(parsed)) {
-        return { usedGemini: true, modelUsed, analyses: parsed };
+    const result = await generateTextWithFallback(client, GEMINI_MODELS.analysis, parts);
+    if (result) {
+      const restored = restorePii(result.text, mapping);
+      const parsed = extractJsonArray(restored) as QuestionAnalysis[] | null;
+      if (parsed && parsed.length > 0) {
+        return { usedGemini: true, modelUsed: result.modelUsed, analyses: parsed };
       }
-    } catch (err) {
-      console.error('[analyzeSolutionCauses] Gemini fallback:', err);
     }
   }
 
@@ -181,20 +282,21 @@ export async function analyzeSolutionCauses(params: {
         isCorrect: false,
         errorType: '판독 보류',
         status: 'HOLD_ILLEGIBLE',
-        causeSummary: item.causeSummary || '답안 표기 판독 불가 — 추측 금지 원칙에 따라 판독 보류 처리(강사 직접 확인 필요).',
+        causeSummary:
+          item.causeSummary || '답안 표기 판독 불가 — 추측 금지 원칙에 따라 판독 보류 처리(강사 직접 확인 필요).',
       };
     }
     return item;
   });
 
-  return { usedGemini: false, modelUsed: `${modelUsed} (fallback)`, analyses: refined };
+  return { usedGemini: false, modelUsed: 'fallback', analyses: refined };
 }
 
 /**
  * Step 3-B: 학부모 문자 생성 (Flash-Lite급 모델 사용)
  * - 메모2(강사 비공개)는 파라미터 자체를 받지 않음 (물리 차단)
  * - 외부 API 전송 시 학생 실명·전화번호 익명 치환 후 복원
- * - 학부모/학생 노출 브랜드·워터마크 0
+ * - 시험 결과 + 메모1 + 오늘 진도/숙제/그외를 자연스럽게 반영
  */
 export async function generateParentSms(params: {
   exam: Exam;
@@ -203,25 +305,37 @@ export async function generateParentSms(params: {
   analyses: QuestionAnalysis[];
   classAverage: number;
   settings: TeacherSettings;
+  subject?: SubjectPreset;
+  lessonProgress?: string;
+  lessonHomework?: string;
+  lessonNotes?: string;
 }): Promise<{ draftText: string; usedGemini: boolean; modelUsed: string }> {
   const client = getGeminiClient();
-  const modelUsed = 'gemini-3.5-flash-lite';
-  const { smsOptions, toneSamples, subjectPreset, defaultNextHomework } = params.settings;
-  const homework = params.exam.nextHomework || defaultNextHomework;
+  const { smsOptions, toneSamples, defaultNextHomework } = params.settings;
+  const homework =
+    (params.lessonHomework ?? params.exam.lessonHomework) ||
+    params.exam.nextHomework ||
+    defaultNextHomework;
+  const progress = params.lessonProgress ?? params.exam.lessonProgress ?? '';
+  const notes = params.lessonNotes ?? params.exam.lessonNotes ?? '';
 
   const wrongItems = params.analyses.filter((a) => !a.isCorrect);
-  const subjectName = subjectPreset === 'math' ? '수학' : subjectPreset === 'english' ? '영어' : '국어';
+  const subjectName = getSubjectLabel(params.subject || params.settings.subjectPreset);
+  const subjectHint = getSubjectHint(params.subject || params.settings.subjectPreset);
+  const modelUsed = GEMINI_MODELS.sms[0];
 
   if (client) {
-    try {
-      const sampleText = toneSamples.filter((s) => s.trim()).join('\n---\n');
-      const rawPrompt = `당신은 한국 중소학원 강사의 말투를 그대로 복제해 학부모 안내 문자를 작성하는 비서입니다.
+    const sampleText = toneSamples.filter((s) => s.trim()).join('\n---\n');
+    const rawPrompt = `당신은 한국 중소학원 강사의 말투를 그대로 복제해 학부모 안내 문자를 작성하는 비서입니다.
+과목 지침: ${subjectHint}
 
 [필수 준수 규칙]
 1. 어떤 AI 서비스명, 앱 이름, 워터마크, 광고 문구도 절대 넣지 마세요. 강사가 직접 쓴 자연스러운 문자처럼 작성하세요.
 2. 판독 보류(HOLD_ILLEGIBLE) 문항은 원인을 추측하지 말고 "직접 확인 후 개별 피드백 예정"으로만 언급하세요.
 3. 강사의 기존 학부모 문자 말투 예시를 참고해 어조·인사말·맺음말을 자연스럽게 맞추세요:
 ${sampleText || '(기본 정중하고 따뜻한 학원 강사 말투)'}
+4. [오늘 진도]·[오늘 숙제]·[전달사항]이 입력되어 있으면 학생의 시험 결과·틀린 문항·메모1과 함께 한 편의 자연스러운 문자로 녹여 쓰세요. 입력이 비어 있으면 그 항목은 언급하지 마세요.
+5. 문자는 학부모님이 빠르게 읽을 수 있도록 4~7문장으로 간결하게 쓰세요.
 
 [포함 항목 ON/OFF]
 - 점수 포함: ${smsOptions.includeScore ? 'ON' : 'OFF'}
@@ -237,30 +351,34 @@ ${sampleText || '(기본 정중하고 따뜻한 학원 강사 말투)'}
 - 점수: ${params.submission.score ?? '미채점'}점 / ${params.submission.totalScore}점 (반 평균: ${params.classAverage}점)
 - 공개 참고 메모(메모1): ${params.student.publicMemo || '없음'}
 - 오답 분석: ${JSON.stringify(wrongItems)}
-- 다음 수업·숙제: ${homework || '추후 안내'}
+
+[이번 수업 전달사항]
+- 오늘 진도: ${progress || '(입력 없음)'}
+- 오늘 숙제: ${homework || '(입력 없음)'}
+- 전달사항(그외): ${notes || '(입력 없음)'}
 
 한국어 문자 본문만 출력하세요.`;
 
-      const { anonymizedText, mapping } = anonymizePii(rawPrompt, params.student.name, params.student.parentPhone);
-      const response = await client.models.generateContent({
-        model: modelUsed,
-        contents: [{ role: 'user', parts: [{ text: anonymizedText }] }],
-      });
-
-      const restored = restorePii((response.text || '').trim(), mapping);
+    const { anonymizedText, mapping } = anonymizePii(
+      rawPrompt,
+      params.student.name,
+      params.student.parentPhone
+    );
+    const result = await generateTextWithFallback(client, GEMINI_MODELS.sms, [
+      { text: anonymizedText },
+    ]);
+    if (result) {
+      const restored = restorePii(result.text, mapping);
       if (restored.length > 20) {
-        return { draftText: restored, usedGemini: true, modelUsed };
+        return { draftText: restored, usedGemini: true, modelUsed: result.modelUsed };
       }
-    } catch (err) {
-      console.error('[generateParentSms] Gemini fallback:', err);
     }
   }
 
-  // 결정적(Deterministic) 고품질 한국어 폴백 문자 생성 (브랜드/워터마크 0)
-  const greeting =
-    toneSamples[0]?.includes('어머니 안녕하세요')
-      ? `어머니 안녕하세요. ${params.student.name} 학생 ${params.exam.weekLabel} 테스트 결과 안내드립니다.`
-      : `안녕하세요 어머니, ${params.student.name} 학생 ${params.exam.weekLabel} 수업 테스트 결과 전달드립니다.`;
+  // 결정적(Deterministic) 한국어 폴백 문자 생성 (브랜드/워터마크 0)
+  const greeting = toneSamples[0]?.includes('어머니 안녕하세요')
+    ? `어머니 안녕하세요. ${params.student.name} 학생 ${params.exam.weekLabel} 테스트 결과 안내드립니다.`
+    : `안녕하세요 어머니, ${params.student.name} 학생 ${params.exam.weekLabel} 수업 테스트 결과 전달드립니다.`;
 
   const paragraphs: string[] = [greeting];
 
@@ -283,8 +401,16 @@ ${sampleText || '(기본 정중하고 따뜻한 학원 강사 말투)'}
     }
   }
 
+  if (progress) {
+    paragraphs.push(`오늘 수업에서는 ${progress} 내용을 다루었습니다.`);
+  }
+
   if (smsOptions.includeNextHomework && homework) {
     paragraphs.push(`다음 수업까지 과제는 ${homework}입니다. 오답 문항 위주로 한 번 더 점검할 수 있게 챙겨주세요.`);
+  }
+
+  if (notes) {
+    paragraphs.push(`전달사항: ${notes}`);
   }
 
   if (smsOptions.includeEncouragement) {
@@ -295,7 +421,7 @@ ${sampleText || '(기본 정중하고 따뜻한 학원 강사 말투)'}
   return {
     draftText: paragraphs.join('\n\n'),
     usedGemini: false,
-    modelUsed: `${modelUsed} (fallback)`,
+    modelUsed: 'fallback',
   };
 }
 

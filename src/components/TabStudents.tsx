@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
+  Check,
   ClipboardPaste,
-  Eye,
   Lock,
   Save,
   Trash2,
@@ -33,6 +33,12 @@ interface TabStudentsProps {
   onToast: (msg: string) => void;
 }
 
+type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+
+function formatYmd(iso: string): string {
+  return iso ? iso.slice(0, 10).replace(/-/g, '.') : '-';
+}
+
 export function TabStudents({
   activeClass,
   students,
@@ -44,26 +50,32 @@ export function TabStudents({
   onRefresh,
   onToast,
 }: TabStudentsProps) {
-  const [selectedStudentId, setSelectedStudentId] = useState<string>(initialStudentId || students[0]?.id || '');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>(
+    initialStudentId || students[0]?.id || ''
+  );
 
-  // Bulk paste modal
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [bulkText, setBulkText] = useState('');
   const [bulkSaving, setBulkSaving] = useState(false);
 
-  // Memo 1 (public) & Memo 2 (physically separated private API)
-  const [publicMemoDraft, setPublicMemoDraft] = useState('');
-  const [savingPublicMemo, setSavingPublicMemo] = useState(false);
+  // 메모 1 (공개) — 서버 값(baseline)과 입력값(draft) 분리
+  const [publicDraft, setPublicDraft] = useState('');
+  const [publicBaseline, setPublicBaseline] = useState('');
+  const [publicSaved, setPublicSaved] = useState<SaveState>('idle');
 
-  const [privateMemoDraft, setPrivateMemoDraft] = useState('');
-  const [loadingPrivateMemo, setLoadingPrivateMemo] = useState(false);
-  const [savingPrivateMemo, setSavingPrivateMemo] = useState(false);
-
-  // 60s Signed URL viewer
-  const [viewerImageUrl, setViewerImageUrl] = useState<string | null>(null);
-  const [viewerCaption, setViewerCaption] = useState('');
+  // 메모 2 (강사 비공개)
+  const [privateDraft, setPrivateDraft] = useState('');
+  const [privateBaseline, setPrivateBaseline] = useState('');
+  const [privateLoading, setPrivateLoading] = useState(false);
+  const [privateSaved, setPrivateSaved] = useState<SaveState>('idle');
 
   const activeStudent = students.find((s) => s.id === selectedStudentId) || students[0] || null;
+  const activeStudentIdRef = useRef<string>('');
+  const publicDraftRef = useRef('');
+  const publicBaselineRef = useRef('');
+
+  const [viewerImageUrl, setViewerImageUrl] = useState<string | null>(null);
+  const [viewerCaption, setViewerCaption] = useState('');
 
   useEffect(() => {
     if (initialStudentId && students.some((s) => s.id === initialStudentId)) {
@@ -71,29 +83,62 @@ export function TabStudents({
     }
   }, [initialStudentId, students]);
 
+  // 학생이 바뀔 때만 입력값 초기화 + 비공개 메모 1회 조회
   useEffect(() => {
-    if (!activeStudent) return;
-    setPublicMemoDraft(activeStudent.publicMemo || '');
+    const st = activeStudent;
+    if (!st) return;
+    activeStudentIdRef.current = st.id;
 
-    // 메모2는 일반 학생 API에 포함되지 않으므로 전용 물리 분리 엔드포인트에서 별도 조회
+    const pub = st.publicMemo || '';
+    publicDraftRef.current = pub;
+    publicBaselineRef.current = pub;
+    setPublicDraft(pub);
+    setPublicBaseline(pub);
+    setPublicSaved('idle');
+
+    setPrivateDraft('');
+    setPrivateBaseline('');
+    setPrivateSaved('idle');
+    setPrivateLoading(true);
+
     let cancelled = false;
-    setLoadingPrivateMemo(true);
-    fetch(`/api/students/${activeStudent.id}/private-memo`)
+    fetch(`/api/students/${st.id}/private-memo`, { cache: 'no-store' })
       .then((r) => r.json())
       .then((data) => {
-        if (!cancelled) setPrivateMemoDraft(data.privateMemo || '');
+        if (cancelled || activeStudentIdRef.current !== st.id) return;
+        const priv = data.privateMemo || '';
+        setPrivateDraft(priv);
+        setPrivateBaseline(priv);
       })
       .catch(() => {
-        if (!cancelled) setPrivateMemoDraft('');
+        if (cancelled || activeStudentIdRef.current !== st.id) return;
+        setPrivateDraft('');
+        setPrivateBaseline('');
       })
       .finally(() => {
-        if (!cancelled) setLoadingPrivateMemo(false);
+        if (!cancelled && activeStudentIdRef.current === st.id) setPrivateLoading(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [activeStudent?.id, activeStudent?.publicMemo]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeStudent?.id]);
+
+  // 서버에서 공개 메모가 갱신돼도, 사용자가 편집 중(dirty)이 아니면 그대로 동기화만 유지
+  useEffect(() => {
+    if (!activeStudent) return;
+    if (activeStudentIdRef.current !== activeStudent.id) return;
+    if (publicDraftRef.current !== publicBaselineRef.current) return; // 편집 중이면 건드리지 않음
+    const serverVal = activeStudent.publicMemo || '';
+    if (serverVal !== publicBaselineRef.current) {
+      publicDraftRef.current = serverVal;
+      publicBaselineRef.current = serverVal;
+      setPublicDraft(serverVal);
+      setPublicBaseline(serverVal);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeStudent?.publicMemo]);
 
   const parsedBulkRows = useMemo(() => parseBulkStudentLines(bulkText), [bulkText]);
 
@@ -117,6 +162,9 @@ export function TabStudents({
     [activeStudent, messages]
   );
 
+  const publicDirty = publicDraft !== publicBaseline;
+  const privateDirty = privateDraft !== privateBaseline;
+
   async function handleBulkInsert() {
     if (!activeClass || parsedBulkRows.length === 0) return;
     setBulkSaving(true);
@@ -124,19 +172,16 @@ export function TabStudents({
       const res = await fetch('/api/students', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          classId: activeClass.id,
-          rows: parsedBulkRows,
-        }),
+        body: JSON.stringify({ classId: activeClass.id, rows: parsedBulkRows }),
       });
       if (!res.ok) {
-        onToast('명단 일괄 등록에 실패했습니다.');
+        onToast('명단을 등록하지 못했습니다.');
         return;
       }
       setBulkText('');
       setShowBulkModal(false);
       await onRefresh();
-      onToast(`${parsedBulkRows.length}명 학생이 DB에 일괄 등록되었습니다.`);
+      onToast(`${parsedBulkRows.length}명을 등록했습니다.`);
     } finally {
       setBulkSaving(false);
     }
@@ -144,39 +189,53 @@ export function TabStudents({
 
   async function handleSavePublicMemo() {
     if (!activeStudent) return;
-    setSavingPublicMemo(true);
+    const value = publicDraft;
+    const studentId = activeStudent.id;
+    setPublicSaved('saving');
     try {
       const res = await fetch('/api/students', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          studentId: activeStudent.id,
-          publicMemo: publicMemoDraft,
-        }),
+        body: JSON.stringify({ studentId, publicMemo: value }),
       });
-      if (res.ok) {
-        await onRefresh();
-        onToast('메모1(공개·문자 반영용)이 저장되었습니다.');
+      if (!res.ok) {
+        setPublicSaved('error');
+        onToast('메모를 저장하지 못했습니다.');
+        return;
       }
-    } finally {
-      setSavingPublicMemo(false);
+      setPublicBaseline(value);
+      publicBaselineRef.current = value;
+      setPublicSaved('saved');
+      onToast('메모 1을 저장했습니다.');
+      await onRefresh();
+    } catch {
+      setPublicSaved('error');
+      onToast('메모를 저장하지 못했습니다.');
     }
   }
 
   async function handleSavePrivateMemo() {
     if (!activeStudent) return;
-    setSavingPrivateMemo(true);
+    const value = privateDraft;
+    const studentId = activeStudent.id;
+    setPrivateSaved('saving');
     try {
-      const res = await fetch(`/api/students/${activeStudent.id}/private-memo`, {
+      const res = await fetch(`/api/students/${studentId}/private-memo`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ privateMemo: privateMemoDraft }),
+        body: JSON.stringify({ privateMemo: value }),
       });
-      if (res.ok) {
-        onToast('메모2(강사 비공개)가 분리 저장소에 저장되었습니다.');
+      if (!res.ok) {
+        setPrivateSaved('error');
+        onToast('메모를 저장하지 못했습니다.');
+        return;
       }
-    } finally {
-      setSavingPrivateMemo(false);
+      setPrivateBaseline(value);
+      setPrivateSaved('saved');
+      onToast('메모 2를 저장했습니다.');
+    } catch {
+      setPrivateSaved('error');
+      onToast('메모를 저장하지 못했습니다.');
     }
   }
 
@@ -184,10 +243,10 @@ export function TabStudents({
     const res = await fetch(`/api/storage/signed-url?pageId=${encodeURIComponent(pageId)}`);
     const data = await res.json();
     if (!res.ok || !data.url) {
-      onToast('시험지 이미지를 불러오지 못했습니다.');
+      onToast('시험지 사진을 불러오지 못했습니다.');
       return;
     }
-    setViewerCaption(`${label} (60초 Signed URL 발급됨)`);
+    setViewerCaption(label);
     setViewerImageUrl(data.url);
   }
 
@@ -197,51 +256,62 @@ export function TabStudents({
     });
     if (res.ok) {
       await onRefresh();
-      onToast('보관 시험지 사진이 즉시 삭제되었습니다.');
+      onToast('사진을 삭제했습니다.');
     }
   }
 
   if (!activeClass) {
     return (
-      <div className="card card-pad" style={{ textAlign: 'center', padding: 36 }}>
-        <div style={{ fontWeight: 700, marginBottom: 6 }}>먼저 홈 탭에서 반을 생성해 주세요.</div>
+      <div className="card empty">
+        <span className="empty-icon">
+          <UserPlus size={20} />
+        </span>
+        <div className="empty-title">반을 먼저 만들어 주세요</div>
+        <p className="empty-desc">홈에서 반을 만들면 학생 명단을 등록할 수 있습니다.</p>
       </div>
     );
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+    <div className="stack-md">
+      <div className="page-head" style={{ marginBottom: 0 }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{activeClass.name} 학생 DB</h1>
-          <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
-            등록 학생 <strong className="tabular">{students.length}명</strong> · 메모2(강사 비공개)는 일반 API와 물리 분리됩니다.
-          </p>
+          <h1 className="page-title">{activeClass.name} 학생</h1>
+          <p className="page-sub">등록 학생 {students.length}명 · 학생별 메모와 성적을 관리합니다.</p>
         </div>
-        <button id="bulk-paste-open-btn" type="button" className="btn btn-primary" onClick={() => setShowBulkModal(true)}>
-          <ClipboardPaste size={15} /> + 명단 복붙 일괄 등록
+        <button
+          id="bulk-paste-open-btn"
+          type="button"
+          className="btn btn-primary"
+          onClick={() => setShowBulkModal(true)}
+        >
+          <ClipboardPaste size={15} /> 명단 일괄 등록
         </button>
       </div>
 
       {students.length === 0 ? (
-        <div className="card card-pad" style={{ textAlign: 'center', padding: 36 }}>
-          <UserPlus size={24} color="var(--text-muted)" style={{ marginBottom: 8 }} />
-          <div style={{ fontWeight: 700, marginBottom: 6 }}>등록된 학생이 없습니다</div>
-          <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--text-muted)' }}>
-            카톡이나 엑셀 명단을 복사해서 한 번에 붙여넣기 등록해 보세요.
-          </p>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowBulkModal(true)}>
-            + 명단 복붙 일괄 등록
+        <div className="card empty">
+          <span className="empty-icon">
+            <UserPlus size={20} />
+          </span>
+          <div className="empty-title">등록된 학생이 없습니다</div>
+          <p className="empty-desc">카톡이나 엑셀 명단을 복사해서 한 번에 붙여넣어 등록해 보세요.</p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setShowBulkModal(true)}
+          >
+            <ClipboardPaste size={15} /> 명단 복붙 등록
           </button>
         </div>
       ) : (
-        <div className="split-layout">
-          {/* 좌측: 학생 목록 */}
+        <div className="split">
+          {/* 학생 목록 */}
           <div id="student-list-card" className="card" style={{ overflow: 'hidden' }}>
-            <div className="card-header" style={{ padding: '12px 14px' }}>
-              <span style={{ fontWeight: 700, fontSize: 13.5 }}>학생 목록 ({students.length})</span>
+            <div className="card-head" style={{ padding: '12px 16px' }}>
+              <span style={{ fontWeight: 700, fontSize: 13.5 }}>학생 {students.length}명</span>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <div>
               {students.map((st) => {
                 const isSelected = st.id === activeStudent?.id;
                 const latestSub = submissions.find((s) => s.studentId === st.id);
@@ -249,6 +319,7 @@ export function TabStudents({
                   <button
                     key={st.id}
                     type="button"
+                    className={`person-row ${isSelected ? 'selected' : ''}`}
                     onClick={() => {
                       setSelectedStudentId(st.id);
                       if (typeof window !== 'undefined' && window.innerWidth <= 900) {
@@ -260,28 +331,25 @@ export function TabStudents({
                         });
                       }
                     }}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      minHeight: 48,
-                      padding: '11px 14px',
-                      border: 'none',
-                      borderBottom: '1px solid var(--border-subtle)',
-                      background: isSelected ? 'var(--navy-soft)' : 'var(--bg-surface)',
-                      textAlign: 'left',
-                    }}
                   >
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: 13.5, color: isSelected ? 'var(--navy)' : 'var(--text-primary)' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontWeight: 700,
+                          fontSize: 13.5,
+                          color: isSelected ? 'var(--blue)' : 'var(--text)',
+                        }}
+                      >
                         {st.name}
                       </div>
-                      <div className="tabular" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {st.parentPhone || '연락처 미등록'}
+                      <div className="tabular" style={{ fontSize: 12, color: 'var(--text-3)' }}>
+                        {st.parentPhone || '연락처 없음'}
                       </div>
                     </div>
-                    <span className="badge tabular">
-                      {latestSub?.score !== null && latestSub?.score !== undefined ? `${latestSub.score}점` : '-'}
+                    <span className="pill tabular">
+                      {latestSub?.score !== null && latestSub?.score !== undefined
+                        ? `${latestSub.score}점`
+                        : '-'}
                     </span>
                   </button>
                 );
@@ -289,50 +357,66 @@ export function TabStudents({
             </div>
           </div>
 
-          {/* 우측: 학생 상세 */}
+          {/* 학생 상세 */}
           {activeStudent && (
-            <div id="student-detail-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14, scrollMarginTop: 100 }}>
-              {/* 주차별 성적 추이 */}
+            <div
+              id="student-detail-panel"
+              className="stack-md"
+              style={{ scrollMarginTop: 90 }}
+            >
+              <div className="row-between">
+                <div className="row" style={{ gap: 6 }}>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: '-0.02em' }}>
+                    {activeStudent.name}
+                  </h2>
+                  <span className="pill tabular">{activeStudent.parentPhone || '연락처 없음'}</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    document.getElementById('student-list-card')?.scrollIntoView({
+                      behavior: 'smooth',
+                      block: 'start',
+                    });
+                  }}
+                >
+                  <ArrowUp size={13} /> 목록
+                </button>
+              </div>
+
+              {/* 주차별 성적 */}
               <div className="card card-pad">
-                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-                  <div style={{ minWidth: 0, flex: '1 1 200px' }}>
-                    <h2 className="card-title">{activeStudent.name} · 주차별 성적 추이</h2>
-                    <p className="card-subtitle">학생 점수(딥 네이비) vs 반 평균(슬레이트 점선)</p>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span className="tabular badge">{activeStudent.parentPhone || '연락처 미등록'}</span>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm mobile-only-inline"
-                      onClick={() => {
-                        document.getElementById('student-list-card')?.scrollIntoView({
-                          behavior: 'smooth',
-                          block: 'start',
-                        });
-                      }}
-                    >
-                      <ArrowUp size={13} /> 목록
-                    </button>
+                <div className="row-between" style={{ marginBottom: 12, alignItems: 'flex-start' }}>
+                  <div>
+                    <h3 className="card-title">주차별 성적</h3>
+                    <p className="card-sub">학생 점수 실선 · 반 평균 점선</p>
                   </div>
                 </div>
 
                 {studentHistory.length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)', padding: '16px 0' }}>
-                    누적된 주차별 성적 기록이 아직 없습니다.
+                  <div style={{ fontSize: 13, color: 'var(--text-3)', padding: '8px 0' }}>
+                    아직 쌓인 성적 기록이 없습니다.
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <svg viewBox="0 0 560 150" style={{ width: '100%', height: 150, background: 'var(--bg-subtle)', borderRadius: 4, border: '1px solid var(--border-subtle)' }}>
+                  <div className="chart-wrap">
+                    <svg
+                      viewBox="0 0 560 150"
+                      style={{ width: '100%', height: 150, display: 'block' }}
+                      role="img"
+                      aria-label="주차별 성적 추이 그래프"
+                    >
                       {[25, 50, 75, 100].map((v) => {
                         const y = 130 - v * 1.1;
                         return (
                           <g key={v}>
                             <line x1="36" y1={y} x2="540" y2={y} stroke="#e2e8f0" strokeWidth="1" />
-                            <text x="8" y={y + 4} fontSize="10" fill="#64748b">{v}</text>
+                            <text x="8" y={y + 4} fontSize="10" fill="#64748b">
+                              {v}
+                            </text>
                           </g>
                         );
                       })}
-                      {/* 반 평균 점선 */}
                       <polyline
                         fill="none"
                         stroke="#94a3b8"
@@ -346,10 +430,9 @@ export function TabStudents({
                           })
                           .join(' ')}
                       />
-                      {/* 학생 성적 실선 */}
                       <polyline
                         fill="none"
-                        stroke="#1b365d"
+                        stroke="#2563eb"
                         strokeWidth="2.5"
                         points={studentHistory
                           .map((h, i) => {
@@ -364,11 +447,18 @@ export function TabStudents({
                         const y = 130 - h.score * 1.1;
                         return (
                           <g key={h.id}>
-                            <circle cx={x} cy={y} r="4" fill="#1b365d" />
-                            <text x={x} y={y - 8} textAnchor="middle" fontSize="11" fontWeight="700" fill="#0f172a">
+                            <circle cx={x} cy={y} r="4" fill="#2563eb" />
+                            <text
+                              x={x}
+                              y={y - 8}
+                              textAnchor="middle"
+                              fontSize="11"
+                              fontWeight="700"
+                              fill="#0f172a"
+                            >
                               {h.score}
                             </text>
-                            <text x={x} y="144" textAnchor="middle" fontSize="10" fill="#475569">
+                            <text x={x} y="144" textAnchor="middle" fontSize="10" fill="#64748b">
                               {h.weekLabel.replace(/^\d+년\s*/, '')}
                             </text>
                           </g>
@@ -379,114 +469,136 @@ export function TabStudents({
                 )}
               </div>
 
-              {/* 메모1(공개·문자 반영용) & 메모2(강사 비공개 — 물리 분리) */}
+              {/* 메모 1 / 메모 2 */}
               <div className="grid-2">
-                <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontWeight: 700, fontSize: 13.5 }}>메모 1 (공개 · 문자 반영용)</span>
-                    <span className="badge badge-navy">문자 생성 참고</span>
+                <div className="card card-pad stack-sm">
+                  <div className="row-between">
+                    <h3 className="card-title">메모 1</h3>
+                    <span className="pill pill-blue">문자에 반영</span>
                   </div>
+                  <p className="card-sub">학부모 문자에 참고할 학습 태도와 보완 포인트입니다.</p>
                   <textarea
                     id="public-memo-textarea"
-                    className="textarea-control"
+                    className="textarea"
                     rows={4}
-                    value={publicMemoDraft}
-                    onChange={(e) => setPublicMemoDraft(e.target.value)}
-                    placeholder="학부모 문자에 긍정적으로 반영할 학습 태도·보완 포인트를 적어두세요."
+                    value={publicDraft}
+                    onChange={(e) => {
+                      publicDraftRef.current = e.target.value;
+                      setPublicDraft(e.target.value);
+                      if (publicSaved !== 'idle') setPublicSaved('idle');
+                    }}
+                    placeholder="예: 서술형 풀이 정리가 꼼꼼함. 시간 배분 연습이 필요합니다."
                   />
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <div className="row-between">
+                    <span style={{ fontSize: 12 }} className={publicSaved === 'saved' ? 'saved-flag' : 'dirty-flag'}>
+                      {publicSaved === 'saving' && '저장 중…'}
+                      {publicSaved === 'saved' && (
+                        <>
+                          <Check size={13} /> 저장됨
+                        </>
+                      )}
+                      {publicSaved === 'error' && (
+                        <span style={{ color: 'var(--red)' }}>저장 실패</span>
+                      )}
+                    </span>
                     <button
                       id="save-public-memo-btn"
                       type="button"
                       className="btn btn-primary btn-sm"
                       onClick={handleSavePublicMemo}
-                      disabled={savingPublicMemo}
+                      disabled={publicSaved === 'saving'}
                     >
-                      <Save size={13} /> {savingPublicMemo ? '저장 중...' : '메모1 저장'}
+                      <Save size={13} /> {publicSaved === 'saving' ? '저장 중…' : '메모 저장'}
                     </button>
                   </div>
                 </div>
 
-                <div className="private-memo-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                    <span style={{ fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 5 }}>
-                      <Lock size={14} color="var(--danger)" /> 메모 2 (강사 비공개)
-                    </span>
-                    <span className="badge badge-danger">물리 분리 · 문자 미포함</span>
+                <div className="card card-pad stack-sm">
+                  <div className="row-between">
+                    <h3 className="card-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <Lock size={14} color="var(--text-3)" /> 메모 2
+                    </h3>
+                    <span className="pill">강사만 보기</span>
                   </div>
+                  <p className="card-sub">강사님이 혼자 보는 메모입니다. 학부모 문자에는 들어가지 않습니다.</p>
                   <textarea
                     id="private-memo-textarea"
-                    className="textarea-control"
+                    className="textarea"
                     rows={4}
-                    value={loadingPrivateMemo ? '불러오는 중...' : privateMemoDraft}
-                    disabled={loadingPrivateMemo}
-                    onChange={(e) => setPrivateMemoDraft(e.target.value)}
-                    placeholder="강사님만 보는 민감 메모(성향, 상담 이슈 등). 일반 API와 물리 분리되며 AI 문자 프롬프트에 절대 포함되지 않습니다."
+                    value={privateDraft}
+                    disabled={privateLoading}
+                    onChange={(e) => {
+                      setPrivateDraft(e.target.value);
+                      if (privateSaved !== 'idle') setPrivateSaved('idle');
+                    }}
+                    placeholder={privateLoading ? '불러오는 중…' : '예: 점수에 민감한 편이라 보완 포인트 위주로 안내.'}
                   />
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <div className="row-between">
+                    <span style={{ fontSize: 12 }} className={privateSaved === 'saved' ? 'saved-flag' : 'dirty-flag'}>
+                      {privateSaved === 'saving' && '저장 중…'}
+                      {privateSaved === 'saved' && (
+                        <>
+                          <Check size={13} /> 저장됨
+                        </>
+                      )}
+                      {privateSaved === 'error' && (
+                        <span style={{ color: 'var(--red)' }}>저장 실패</span>
+                      )}
+                    </span>
                     <button
                       id="save-private-memo-btn"
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={handleSavePrivateMemo}
-                      disabled={savingPrivateMemo || loadingPrivateMemo}
+                      disabled={privateSaved === 'saving' || privateLoading}
                     >
-                      <Save size={13} /> {savingPrivateMemo ? '저장 중...' : '비공개 메모 저장'}
+                      <Save size={13} /> {privateSaved === 'saving' ? '저장 중…' : '메모 저장'}
                     </button>
                   </div>
                 </div>
               </div>
 
-              {/* 보관 시험지 사진 열람 (60초 Signed URL + 1년 보관 + 즉시 삭제) */}
+              {/* 시험지 사진 */}
               <div className="card card-pad">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, flexWrap: 'wrap', gap: 6 }}>
-                  <div>
-                    <h3 className="card-title">보관 시험지 사진 (60초 Signed URL 열람)</h3>
-                    <p className="card-subtitle">기본 보유기한 1년 후 자동 파기 · 필요 시 즉시 삭제 가능</p>
-                  </div>
+                <div style={{ marginBottom: 10 }}>
+                  <h3 className="card-title">시험지 사진</h3>
+                  <p className="card-sub">보관 기한이 지나면 자동으로 지워지고, 필요하면 바로 삭제할 수 있습니다.</p>
                 </div>
                 {studentSubmissions.flatMap((s) => s.pages).length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>보관된 시험지 사진이 없습니다.</div>
+                  <div style={{ fontSize: 13, color: 'var(--text-3)' }}>보관 중인 사진이 없습니다.</div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div>
                     {studentSubmissions.map((sub) => {
                       const ex = exams.find((e) => e.id === sub.examId);
                       return sub.pages.map((p) => (
-                        <div
-                          key={p.id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 10,
-                            padding: '9px 12px',
-                            border: '1px solid var(--border-subtle)',
-                            borderRadius: 4,
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: 13 }}>
-                              {ex?.title || '시험'} — {p.pageNumber}페이지
+                        <div key={p.id} className="sheet-row">
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+                              {ex?.title || '시험'} · {p.pageNumber}쪽
                             </div>
-                            <div className="tabular" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                              {p.widthPx}×{p.heightPx}px · 보관 만료일: {p.retentionExpiresAt.slice(0, 10)} (1년)
+                            <div className="tabular" style={{ fontSize: 12, color: 'var(--text-3)' }}>
+                              {p.widthPx}×{p.heightPx}px · 보관 만료 {formatYmd(p.retentionExpiresAt)}
                             </div>
                           </div>
-                          <div style={{ display: 'flex', gap: 6 }}>
+                          <div className="row" style={{ gap: 6 }}>
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
-                              onClick={() => handleViewSheetPage(p.id, `${activeStudent.name} ${ex?.title || ''} (${p.pageNumber}p)`)}
+                              onClick={() =>
+                                handleViewSheetPage(
+                                  p.id,
+                                  `${activeStudent.name} · ${ex?.title || '시험'} · ${p.pageNumber}쪽`
+                                )
+                              }
                             >
-                              <Eye size={13} /> 열람
+                              보기
                             </button>
                             <button
                               type="button"
                               className="btn btn-danger btn-sm"
                               onClick={() => handleDeleteSheetPage(p.id)}
                             >
-                              <Trash2 size={13} /> 즉시 삭제
+                              <Trash2 size={13} /> 삭제
                             </button>
                           </div>
                         </div>
@@ -496,35 +608,38 @@ export function TabStudents({
                 )}
               </div>
 
-              {/* 과거 시험·문자 타임라인 */}
+              {/* 과거 시험 · 문자 */}
               <div className="card card-pad">
-                <h3 className="card-title" style={{ marginBottom: 10 }}>과거 시험 · 문자 타임라인</h3>
+                <h3 className="card-title" style={{ marginBottom: 10 }}>
+                  과거 시험 · 문자
+                </h3>
                 {studentMessages.length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>발송·작성된 문자 기록이 없습니다.</div>
+                  <div style={{ fontSize: 13, color: 'var(--text-3)' }}>
+                    아직 보낸 문자가 없습니다.
+                  </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div>
                     {studentMessages.map((m) => {
                       const ex = exams.find((e) => e.id === m.examId);
                       const sub = studentSubmissions.find((s) => s.id === m.submissionId);
                       return (
-                        <div
-                          key={m.id}
-                          style={{
-                            padding: 12,
-                            border: '1px solid var(--border-subtle)',
-                            borderRadius: 4,
-                            background: 'var(--bg-subtle)',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+                        <div key={m.id} className="list-row" style={{ flexDirection: 'column', gap: 6 }}>
+                          <div className="row-between" style={{ width: '100%' }}>
                             <span style={{ fontWeight: 700, fontSize: 13 }}>
-                              [{ex?.weekLabel || '주차'}] {ex?.title || '시험'} · {sub?.score ?? '-'}점
+                              {ex?.title || '시험'} · {sub?.score ?? '-'}점
                             </span>
-                            <span className={`badge ${m.sentConfirmed ? 'badge-success' : ''}`}>
-                              {m.sentConfirmed ? '보냄 확인 완료' : '초안 저장됨(미발송)'}
+                            <span className={`pill ${m.sentConfirmed ? 'pill-green' : ''}`}>
+                              {m.sentConfirmed ? '보냄 확인' : '초안'}
                             </span>
                           </div>
-                          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>
+                          <div
+                            style={{
+                              fontSize: 13,
+                              color: 'var(--text-2)',
+                              whiteSpace: 'pre-wrap',
+                              lineHeight: 1.6,
+                            }}
+                          >
                             {m.draftText}
                           </div>
                         </div>
@@ -538,23 +653,30 @@ export function TabStudents({
         </div>
       )}
 
-      {/* 명단 복붙 일괄 등록 모달 */}
+      {/* 명단 일괄 등록 모달 */}
       {showBulkModal && (
         <div className="modal-backdrop" onClick={() => setShowBulkModal(false)}>
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header-row">
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
               <div style={{ minWidth: 0, flex: 1 }}>
-                <h2 className="card-title">명단 복붙 일괄 등록 ({activeClass.name})</h2>
-                <p className="card-subtitle">카톡·엑셀에서 복사한 줄을 그대로 붙여넣으세요 (이름, 전화번호, 메모1 자동 인식)</p>
+                <h2 className="modal-title">명단 일괄 등록</h2>
+                <p className="modal-sub">
+                  카톡·엑셀에서 복사한 줄을 그대로 붙여넣으세요. 이름, 학부모 연락처, 메모 1을 자동으로 나눕니다.
+                </p>
               </div>
-              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setShowBulkModal(false)} aria-label="닫기">
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                onClick={() => setShowBulkModal(false)}
+                aria-label="닫기"
+              >
                 <X size={18} />
               </button>
             </div>
-            <div className="modal-body-scroll card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="modal-body">
               <textarea
                 id="bulk-paste-textarea"
-                className="textarea-control"
+                className="textarea"
                 rows={6}
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}
@@ -564,15 +686,18 @@ export function TabStudents({
               {parsedBulkRows.length > 0 && (
                 <div>
                   <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6 }}>
-                    인식 미리보기 ({parsedBulkRows.length}명)
+                    미리보기 {parsedBulkRows.length}명
                   </div>
-                  <div className="table-wrap" style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 4 }}>
-                    <table className="data-table">
+                  <div
+                    className="table-wrap"
+                    style={{ maxHeight: 190, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}
+                  >
+                    <table className="table">
                       <thead>
                         <tr>
                           <th>이름</th>
                           <th>학부모 연락처</th>
-                          <th>메모1(공개)</th>
+                          <th>메모 1</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -589,7 +714,7 @@ export function TabStudents({
                 </div>
               )}
             </div>
-            <div className="modal-sticky-footer">
+            <div className="modal-foot">
               <button type="button" className="btn btn-secondary" onClick={() => setShowBulkModal(false)}>
                 취소
               </button>
@@ -600,29 +725,36 @@ export function TabStudents({
                 onClick={handleBulkInsert}
                 disabled={bulkSaving || parsedBulkRows.length === 0}
               >
-                {bulkSaving ? '등록 중...' : `${parsedBulkRows.length}명 일괄 등록`}
+                {bulkSaving ? '등록 중…' : `${parsedBulkRows.length}명 등록`}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* 60초 Signed URL 시험지 사진 열람 모달 */}
+      {/* 시험지 사진 보기 */}
       {viewerImageUrl && (
         <div className="modal-backdrop" onClick={() => setViewerImageUrl(null)}>
-          <div className="modal-panel" style={{ maxWidth: 720 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header-row">
-              <h3 className="card-title" style={{ minWidth: 0, flex: 1 }}>{viewerCaption}</h3>
-              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setViewerImageUrl(null)} aria-label="닫기">
+          <div className="modal" style={{ maxWidth: 720 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 className="modal-title" style={{ minWidth: 0, flex: 1 }}>
+                {viewerCaption}
+              </h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                onClick={() => setViewerImageUrl(null)}
+                aria-label="닫기"
+              >
                 <X size={18} />
               </button>
             </div>
-            <div className="modal-body-scroll card-pad" style={{ textAlign: 'center', background: 'var(--bg-subtle)' }}>
+            <div className="modal-body" style={{ textAlign: 'center', background: 'var(--surface-3)' }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={viewerImageUrl}
-                alt="보관 시험지 사본"
-                style={{ maxWidth: '100%', maxHeight: '70vh', border: '1px solid var(--border-strong)', borderRadius: 4 }}
+                alt="시험지 사진"
+                style={{ maxWidth: '100%', maxHeight: '70vh', borderRadius: 8 }}
               />
             </div>
           </div>

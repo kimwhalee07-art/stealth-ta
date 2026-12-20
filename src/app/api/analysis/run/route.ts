@@ -7,6 +7,7 @@ import {
 } from '@/lib/gemini';
 import {
   getWorkspaceSnapshot,
+  updateExamLessonNotes,
   upsertParentMessage,
   upsertSubmissionMeta,
 } from '@/lib/store';
@@ -16,12 +17,19 @@ import {
  * - 평균·정답률은 순수 코드(0원)로 계산
  * - 외부 API 전송 시 학생 실명·전화번호 익명 치환 후 복원
  * - 메모2(강사 비공개)는 조회조차 하지 않아 프롬프트 포함 원천 차단
+ * - 오늘 진도/숙제/그외 전달사항을 문자 초안에 함께 반영
  */
 export async function POST(req: Request) {
   const { session, errorResponse } = await requireVerifiedTeacher();
   if (errorResponse) return errorResponse;
 
-  const parsed = await safeReadJson<{ examId?: string; studentId?: string }>(req);
+  const parsed = await safeReadJson<{
+    examId?: string;
+    studentId?: string;
+    lessonProgress?: string;
+    lessonHomework?: string;
+    lessonNotes?: string;
+  }>(req);
   if (parsed.errorResponse) return parsed.errorResponse;
   const body = parsed.data;
 
@@ -37,6 +45,22 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: '시험 또는 학생 정보를 찾을 수 없습니다.' }, { status: 404 });
   }
 
+  const lessonProgress = body.lessonProgress ?? exam.lessonProgress;
+  const lessonHomework = body.lessonHomework ?? exam.lessonHomework;
+  const lessonNotes = body.lessonNotes ?? exam.lessonNotes;
+
+  if (
+    (body.lessonProgress !== undefined && body.lessonProgress !== exam.lessonProgress) ||
+    (body.lessonHomework !== undefined && body.lessonHomework !== exam.lessonHomework) ||
+    (body.lessonNotes !== undefined && body.lessonNotes !== exam.lessonNotes)
+  ) {
+    await updateExamLessonNotes(session.teacherId, exam.id, {
+      lessonProgress,
+      lessonHomework,
+      lessonNotes,
+    });
+  }
+
   const examSubs = snapshot.submissions.filter((s) => s.examId === exam.id);
   const stats = computeExamStatistics(exam, examSubs);
 
@@ -50,11 +74,15 @@ export async function POST(req: Request) {
     });
   }
 
+  const examClass = snapshot.classes.find((c) => c.id === exam.classId);
+  const subject = examClass?.subject || snapshot.settings.subjectPreset;
+
   const analysisRes = await analyzeSolutionCauses({
     exam,
     student,
     existingAnalyses: submission.analyses,
     pageImagesBase64: submission.pages.map((p) => p.fallbackDataUrl || '').filter(Boolean),
+    subject,
   });
 
   // 오답 배점 기반 점수 자동 재계산 (순수 코드 0원)
@@ -79,6 +107,10 @@ export async function POST(req: Request) {
     analyses: analysisRes.analyses,
     classAverage: stats.classAverage,
     settings: snapshot.settings,
+    subject,
+    lessonProgress,
+    lessonHomework,
+    lessonNotes,
   });
 
   const savedMessage = await upsertParentMessage(session.teacherId, {

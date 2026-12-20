@@ -1,4 +1,20 @@
-export type SubjectPreset = 'math' | 'english' | 'korean';
+export type SubjectPreset = string;
+
+export const SUBJECT_PRESETS: Array<{ id: string; label: string }> = [
+  { id: 'korean', label: '국어' },
+  { id: 'math', label: '수학' },
+  { id: 'english', label: '영어' },
+  { id: 'history', label: '한국사' },
+  { id: 'social', label: '사회' },
+  { id: 'science', label: '과학' },
+  { id: 'essay', label: '논술' },
+];
+
+export function getSubjectLabel(subject: string | null | undefined): string {
+  if (!subject) return '과목';
+  const preset = SUBJECT_PRESETS.find((p) => p.id === subject);
+  return preset ? preset.label : subject;
+}
 
 export type QuestionDifficulty = '하' | '중' | '상' | '최상';
 
@@ -61,6 +77,12 @@ export interface Exam {
   weekKey: string; // YYYY-MM-W#
   weekLabel: string; // 예: 2026년 12월 4주차
   nextHomework: string;
+  /** 오늘 진도 (학부모 문자 반영) */
+  lessonProgress: string;
+  /** 오늘 숙제 (학부모 문자 반영) */
+  lessonHomework: string;
+  /** 그외 전달사항 (학부모 문자 반영) */
+  lessonNotes: string;
   pdfDiscardedAt: string | null;
   questions: ExamQuestion[];
   createdAt: string;
@@ -76,7 +98,7 @@ export interface SubmissionPage {
   sizeBytes: number;
   uploadedAt: string;
   retentionExpiresAt: string; // 기본 1년 보관
-  /** 로컬 폴백 전용 데이터 URL (Supabase 모드에서는 비어 있고 60초 Signed URL 사용) */
+  /** 로컬 폴백 전용 데이터 URL (Supabase 모드에서는 비어 있고 서명 URL 사용) */
   fallbackDataUrl?: string;
 }
 

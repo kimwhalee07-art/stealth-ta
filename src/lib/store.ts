@@ -437,6 +437,9 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
       weekKey: e.week_key,
       weekLabel: e.week_label,
       nextHomework: e.next_homework || '',
+      lessonProgress: e.lesson_progress || '',
+      lessonHomework: e.lesson_homework || '',
+      lessonNotes: e.lesson_notes || '',
       pdfDiscardedAt: e.pdf_discarded_at,
       questions: questionsByExam.get(e.id) || [],
       createdAt: e.created_at,
@@ -850,6 +853,9 @@ export async function createOrUpdateExam(
     weekKey: string;
     weekLabel: string;
     nextHomework: string;
+    lessonProgress?: string;
+    lessonHomework?: string;
+    lessonNotes?: string;
     pdfDiscardedAt?: string | null;
     questions: ExamQuestion[];
   }
@@ -865,6 +871,9 @@ export async function createOrUpdateExam(
     weekKey: input.weekKey,
     weekLabel: input.weekLabel,
     nextHomework: input.nextHomework,
+    lessonProgress: (input.lessonProgress || '').trim(),
+    lessonHomework: (input.lessonHomework || '').trim(),
+    lessonNotes: (input.lessonNotes || '').trim(),
     pdfDiscardedAt: input.pdfDiscardedAt ?? null,
     questions: input.questions,
     createdAt: nowIso,
@@ -873,21 +882,26 @@ export async function createOrUpdateExam(
   const sb = getSupabaseAdmin();
   if (sb) {
     if (isUpdate) {
-      await sb
+      const updatePayload: Record<string, unknown> = {
+        class_id: exam.classId,
+        title: exam.title,
+        exam_date: exam.examDate,
+        week_key: exam.weekKey,
+        week_label: exam.weekLabel,
+        next_homework: exam.nextHomework,
+        pdf_discarded_at: exam.pdfDiscardedAt,
+      };
+      if (input.lessonProgress !== undefined) updatePayload.lesson_progress = exam.lessonProgress;
+      if (input.lessonHomework !== undefined) updatePayload.lesson_homework = exam.lessonHomework;
+      if (input.lessonNotes !== undefined) updatePayload.lesson_notes = exam.lessonNotes;
+      const { error: updateError } = await sb
         .from('exams')
-        .update({
-          class_id: exam.classId,
-          title: exam.title,
-          exam_date: exam.examDate,
-          week_key: exam.weekKey,
-          week_label: exam.weekLabel,
-          next_homework: exam.nextHomework,
-          pdf_discarded_at: exam.pdfDiscardedAt,
-        })
+        .update(updatePayload)
         .eq('id', exam.id)
         .eq('teacher_id', teacherId);
+      if (updateError) console.error('[store] exam update failed:', updateError.message);
     } else {
-      await sb.from('exams').insert({
+      const { error: insertError } = await sb.from('exams').insert({
         id: exam.id,
         teacher_id: teacherId,
         class_id: exam.classId,
@@ -896,8 +910,12 @@ export async function createOrUpdateExam(
         week_key: exam.weekKey,
         week_label: exam.weekLabel,
         next_homework: exam.nextHomework,
+        lesson_progress: exam.lessonProgress,
+        lesson_homework: exam.lessonHomework,
+        lesson_notes: exam.lessonNotes,
         pdf_discarded_at: exam.pdfDiscardedAt,
       });
+      if (insertError) console.error('[store] exam insert failed:', insertError.message);
     }
 
     await sb.from('exam_questions').delete().eq('exam_id', exam.id).eq('teacher_id', teacherId);
@@ -921,7 +939,14 @@ export async function createOrUpdateExam(
   const ws = getFallbackWorkspace(teacherId);
   const idx = ws.exams.findIndex((e) => e.id === exam.id);
   if (idx >= 0) {
-    ws.exams[idx] = { ...ws.exams[idx], ...exam };
+    const prev = ws.exams[idx];
+    ws.exams[idx] = {
+      ...prev,
+      ...exam,
+      lessonProgress: input.lessonProgress !== undefined ? exam.lessonProgress : prev.lessonProgress || '',
+      lessonHomework: input.lessonHomework !== undefined ? exam.lessonHomework : prev.lessonHomework || '',
+      lessonNotes: input.lessonNotes !== undefined ? exam.lessonNotes : prev.lessonNotes || '',
+    };
   } else {
     ws.exams.unshift(exam);
   }
@@ -929,8 +954,44 @@ export async function createOrUpdateExam(
   return exam;
 }
 
+export async function updateExamLessonNotes(
+  teacherId: string,
+  examId: string,
+  notes: { lessonProgress?: string; lessonHomework?: string; lessonNotes?: string }
+): Promise<Exam | null> {
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const patch: Record<string, string> = {};
+    if (notes.lessonProgress !== undefined) patch.lesson_progress = notes.lessonProgress.trim();
+    if (notes.lessonHomework !== undefined) patch.lesson_homework = notes.lessonHomework.trim();
+    if (notes.lessonNotes !== undefined) patch.lesson_notes = notes.lessonNotes.trim();
+    if (Object.keys(patch).length > 0) {
+      const { error } = await sb
+        .from('exams')
+        .update(patch)
+        .eq('id', examId)
+        .eq('teacher_id', teacherId);
+      if (error) {
+        console.error('[store] lesson notes update failed:', error.message);
+        return null;
+      }
+    }
+    const snap = await getWorkspaceSnapshot(teacherId, '');
+    return snap.exams.find((e) => e.id === examId) || null;
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  const target = ws.exams.find((e) => e.id === examId);
+  if (!target) return null;
+  if (notes.lessonProgress !== undefined) target.lessonProgress = notes.lessonProgress.trim();
+  if (notes.lessonHomework !== undefined) target.lessonHomework = notes.lessonHomework.trim();
+  if (notes.lessonNotes !== undefined) target.lessonNotes = notes.lessonNotes.trim();
+  persistFallbackDb();
+  return target;
+}
+
 // ============================================================================
-// Submissions, Pages (Private Storage + 60s Signed URL), Analyses & Messages
+// Submissions, Pages (Private Storage + 서명 URL), Analyses & Messages
 // ============================================================================
 
 export async function upsertSubmissionMeta(

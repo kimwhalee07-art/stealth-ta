@@ -155,6 +155,9 @@ export function createInitialDemoState(teacherId = DEMO_TEACHER_ID): InternalDem
         weekKey: '2026-12-W4',
         weekLabel: '2026년 12월 4주차',
         nextHomework: '미적분 워크북 p.64~71 (오답 문항 재풀이 포함)',
+        lessonProgress: '삼각함수 덧셈정리 ~ 합성함수 미분법',
+        lessonHomework: '미적분 워크북 p.64~71 (오답 재풀이 포함)',
+        lessonNotes: '다음 주 화요일 단원평가 예정',
         pdfDiscardedAt: nowIso,
         createdAt: nowIso,
         questions: [

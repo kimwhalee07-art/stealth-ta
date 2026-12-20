@@ -74,7 +74,7 @@ export async function POST(req: Request) {
       pdfDiscardedAt,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'PDF 파싱 중 오류가 발생했습니다.';
+    const message = err instanceof Error ? err.message : '시험을 등록하는 중 오류가 발생했습니다.';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
