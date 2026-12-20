@@ -661,7 +661,7 @@ export function TabExamSms(props: TabExamSmsProps) {
             </div>
 
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-wide">
                 <thead>
                   <tr>
                     <th style={{ width: 56 }}>번호</th>
@@ -931,7 +931,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                       <div style={{ flex: '1 1 140px', minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: 13.5 }}>{st.name}</div>
                         <div style={{ fontSize: 12, color: 'var(--text-3)' }}>
-                          {sub ? `${sub.pages.length}장 업로드` : '미제출'}
+                          {sub ? (sub.pages.length > 0 ? `${sub.pages.length}장` : '사진 없음') : '미제출'}
                         </div>
                       </div>
                       <div style={{ flex: '2 1 200px', minWidth: 0 }}>
@@ -980,16 +980,12 @@ export function TabExamSms(props: TabExamSmsProps) {
       {/* ==================== STEP 3: 분석 · 문자 ==================== */}
       {displayStep === 3 && activeExam && (
         <div className="stack-md">
-          <div className="row-between" style={{ alignItems: 'flex-end' }}>
-            <div>
-              <h2 className="page-title" style={{ fontSize: 17 }}>
-                분석 · 문자
-              </h2>
-              <p className="page-sub">
-                반 평균 <strong className="tabular" style={{ color: 'var(--text)' }}>{classAverage}점</strong> · 미발송{' '}
-                <strong className="tabular" style={{ color: 'var(--text)' }}>{unsentCount}명</strong>
-              </p>
-            </div>
+          <div className="row-between" style={{ alignItems: 'center' }}>
+            <p className="page-sub" style={{ margin: 0, fontSize: 13.5 }}>
+              반 평균 <strong className="tabular" style={{ color: 'var(--text)' }}>{classAverage}점</strong>
+              <span style={{ margin: '0 6px', color: 'var(--border-strong)' }}>·</span>
+              미발송 <strong className="tabular" style={{ color: 'var(--text)' }}>{unsentCount}명</strong>
+            </p>
             <div className="row" style={{ gap: 6 }}>
               {filterOnlyUnsent && <span className="pill pill-amber">문자 미발송만</span>}
               {filterOnlyWarnings && <span className="pill pill-amber">확인 필요만</span>}
