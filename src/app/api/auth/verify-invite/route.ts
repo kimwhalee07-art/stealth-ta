@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { safeReadJson } from '@/lib/api-guard';
 import { getSessionFromCookies, setSessionCookie } from '@/lib/auth';
 import { verifyTeacherInviteCode } from '@/lib/store';
 
@@ -8,8 +9,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: '먼저 로그인 또는 회원가입을 완료해 주세요.' }, { status: 401 });
   }
 
-  const body = (await req.json()) as { code?: string };
-  const ok = await verifyTeacherInviteCode(session.teacherId, body.code || '');
+  const parsed = await safeReadJson<{ code?: string }>(req);
+  if (parsed.errorResponse) return parsed.errorResponse;
+
+  const ok = await verifyTeacherInviteCode(session.teacherId, parsed.data.code || '');
 
   if (!ok) {
     return NextResponse.json(

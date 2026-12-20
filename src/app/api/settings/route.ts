@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireVerifiedTeacher } from '@/lib/api-guard';
+import { requireVerifiedTeacher, safeReadJson } from '@/lib/api-guard';
 import { updateTeacherSettings } from '@/lib/store';
 import { TeacherSettings } from '@/lib/types';
 
@@ -7,7 +7,9 @@ export async function PUT(req: Request) {
   const { session, errorResponse } = await requireVerifiedTeacher();
   if (errorResponse) return errorResponse;
 
-  const body = (await req.json()) as Partial<TeacherSettings>;
-  const updated = await updateTeacherSettings(session.teacherId, body);
+  const parsed = await safeReadJson<Partial<TeacherSettings>>(req);
+  if (parsed.errorResponse) return parsed.errorResponse;
+
+  const updated = await updateTeacherSettings(session.teacherId, parsed.data);
   return NextResponse.json({ ok: true, settings: updated });
 }

@@ -1,18 +1,30 @@
 import { NextResponse } from 'next/server';
-import { requireVerifiedTeacher } from '@/lib/api-guard';
-import { bulkCreateStudents, updateStudentPublicFields } from '@/lib/store';
+import { requireVerifiedTeacher, safeReadJson } from '@/lib/api-guard';
+import {
+  bulkCreateStudents,
+  updateStudentPublicFields,
+  verifyClassOwnership,
+  verifyStudentOwnership,
+} from '@/lib/store';
 
 export async function POST(req: Request) {
   const { session, errorResponse } = await requireVerifiedTeacher();
   if (errorResponse) return errorResponse;
 
-  const body = (await req.json()) as {
+  const parsed = await safeReadJson<{
     classId?: string;
     rows?: Array<{ name: string; parentPhone: string; publicMemo?: string }>;
-  };
+  }>(req);
+  if (parsed.errorResponse) return parsed.errorResponse;
+  const body = parsed.data;
 
   if (!body.classId || !Array.isArray(body.rows) || body.rows.length === 0) {
     return NextResponse.json({ error: '반 선택과 최소 1명 이상의 학생 명단이 필요합니다.' }, { status: 400 });
+  }
+
+  const classOwned = await verifyClassOwnership(session.teacherId, body.classId);
+  if (!classOwned) {
+    return NextResponse.json({ error: '반을 찾을 수 없습니다.' }, { status: 404 });
   }
 
   const students = await bulkCreateStudents(session.teacherId, body.classId, body.rows);
@@ -23,15 +35,22 @@ export async function PATCH(req: Request) {
   const { session, errorResponse } = await requireVerifiedTeacher();
   if (errorResponse) return errorResponse;
 
-  const body = (await req.json()) as {
+  const parsed = await safeReadJson<{
     studentId?: string;
     name?: string;
     parentPhone?: string;
     publicMemo?: string;
-  };
+  }>(req);
+  if (parsed.errorResponse) return parsed.errorResponse;
+  const body = parsed.data;
 
   if (!body.studentId) {
     return NextResponse.json({ error: 'studentId가 필요합니다.' }, { status: 400 });
+  }
+
+  const studentOwned = await verifyStudentOwnership(session.teacherId, body.studentId);
+  if (!studentOwned) {
+    return NextResponse.json({ error: '학생을 찾을 수 없습니다.' }, { status: 404 });
   }
 
   const updated = await updateStudentPublicFields(session.teacherId, body.studentId, {

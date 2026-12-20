@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { requireVerifiedTeacher } from '@/lib/api-guard';
 import { parseExamPdfMetadata } from '@/lib/gemini';
-import { createOrUpdateExam, getWorkspaceSnapshot } from '@/lib/store';
+import {
+  createOrUpdateExam,
+  getWorkspaceSnapshot,
+  verifyClassOwnership,
+} from '@/lib/store';
 import { SubjectPreset } from '@/lib/types';
 import { classifyWeekFromDate } from '@/lib/weeks';
 
@@ -24,6 +28,10 @@ export async function POST(req: Request) {
 
     if (!classId) {
       return NextResponse.json({ error: '반을 먼저 선택해 주세요.' }, { status: 400 });
+    }
+    const classOwned = await verifyClassOwnership(session.teacherId, classId);
+    if (!classOwned) {
+      return NextResponse.json({ error: '반을 찾을 수 없습니다.' }, { status: 404 });
     }
     if (!file || !(file instanceof File)) {
       return NextResponse.json({ error: '시험지 또는 답지 PDF 파일을 첨부해 주세요.' }, { status: 400 });

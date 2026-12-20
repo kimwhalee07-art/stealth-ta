@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireVerifiedTeacher } from '@/lib/api-guard';
+import { requireVerifiedTeacher, safeReadJson } from '@/lib/api-guard';
 import {
   analyzeSolutionCauses,
   computeExamStatistics,
@@ -12,7 +12,7 @@ import {
 } from '@/lib/store';
 
 /**
- * Step 3: 풀이 원인 분석(Pro/Thinking급) + 학부모 문자 생성(Flash-Lite급)
+ * Step 3: 풀이 원인 분석 + 학부모 문자 생성
  * - 평균·정답률은 순수 코드(0원)로 계산
  * - 외부 API 전송 시 학생 실명·전화번호 익명 치환 후 복원
  * - 메모2(강사 비공개)는 조회조차 하지 않아 프롬프트 포함 원천 차단
@@ -21,10 +21,9 @@ export async function POST(req: Request) {
   const { session, errorResponse } = await requireVerifiedTeacher();
   if (errorResponse) return errorResponse;
 
-  const body = (await req.json()) as {
-    examId?: string;
-    studentId?: string;
-  };
+  const parsed = await safeReadJson<{ examId?: string; studentId?: string }>(req);
+  if (parsed.errorResponse) return parsed.errorResponse;
+  const body = parsed.data;
 
   if (!body.examId || !body.studentId) {
     return NextResponse.json({ error: 'examId와 studentId가 필요합니다.' }, { status: 400 });

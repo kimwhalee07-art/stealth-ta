@@ -1,13 +1,18 @@
 import { NextResponse } from 'next/server';
-import { requireVerifiedTeacher } from '@/lib/api-guard';
-import { addSubmissionPage, upsertSubmissionMeta } from '@/lib/store';
+import { requireVerifiedTeacher, safeReadJson } from '@/lib/api-guard';
+import {
+  addSubmissionPage,
+  upsertSubmissionMeta,
+  verifyExamOwnership,
+  verifyStudentOwnership,
+} from '@/lib/store';
 import { QuestionAnalysis } from '@/lib/types';
 
 export async function POST(req: Request) {
   const { session, errorResponse } = await requireVerifiedTeacher();
   if (errorResponse) return errorResponse;
 
-  const body = (await req.json()) as {
+  const parsed = await safeReadJson<{
     action?: 'upload-page' | 'update-meta';
     examId?: string;
     studentId?: string;
@@ -23,10 +28,21 @@ export async function POST(req: Request) {
     handwritingWarningReason?: string;
     warningResolved?: boolean;
     analyses?: QuestionAnalysis[];
-  };
+  }>(req);
+  if (parsed.errorResponse) return parsed.errorResponse;
+  const body = parsed.data;
 
   if (!body.examId || !body.studentId) {
     return NextResponse.json({ error: 'examId와 studentId가 필요합니다.' }, { status: 400 });
+  }
+
+  const [examOwned, studentOwned] = await Promise.all([
+    verifyExamOwnership(session.teacherId, body.examId),
+    verifyStudentOwnership(session.teacherId, body.studentId),
+  ]);
+
+  if (!examOwned || !studentOwned) {
+    return NextResponse.json({ error: '시험 또는 학생을 찾을 수 없습니다.' }, { status: 404 });
   }
 
   if (body.action === 'upload-page') {

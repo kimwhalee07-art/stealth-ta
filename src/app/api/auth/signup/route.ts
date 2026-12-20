@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server';
+import { safeReadJson } from '@/lib/api-guard';
 import { setSessionCookie } from '@/lib/auth';
 import { registerTeacherAccount } from '@/lib/store';
 
 export async function POST(req: Request) {
+  const parsed = await safeReadJson<{ email?: string; password?: string }>(req);
+  if (parsed.errorResponse) return parsed.errorResponse;
+  const body = parsed.data;
+
   try {
-    const body = (await req.json()) as { email?: string; password?: string };
     const result = await registerTeacherAccount(body.email || '', body.password || '');
 
     await setSessionCookie({

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { isValidUuid } from './api-guard';
 import { hashPassword, isValidBetaInviteCode, verifyPassword } from './auth';
 import {
   createInitialDemoState,
@@ -573,6 +574,89 @@ export async function updateTeacherSettings(teacherId: string, next: Partial<Tea
 }
 
 // ============================================================================
+// Multi-tenant Ownership Verification (service_role RLS 우회 방어)
+// ============================================================================
+
+export async function verifyClassOwnership(teacherId: string, classId: string): Promise<boolean> {
+  if (!isValidUuid(classId)) return false;
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data } = await sb
+      .from('classes')
+      .select('id')
+      .eq('id', classId)
+      .eq('teacher_id', teacherId)
+      .maybeSingle();
+    return Boolean(data?.id);
+  }
+  const ws = getFallbackWorkspace(teacherId);
+  return ws.classes.some((c) => c.id === classId);
+}
+
+export async function verifyStudentOwnership(teacherId: string, studentId: string): Promise<boolean> {
+  if (!isValidUuid(studentId)) return false;
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data } = await sb
+      .from('students')
+      .select('id')
+      .eq('id', studentId)
+      .eq('teacher_id', teacherId)
+      .maybeSingle();
+    return Boolean(data?.id);
+  }
+  const ws = getFallbackWorkspace(teacherId);
+  return ws.students.some((s) => s.id === studentId);
+}
+
+export async function verifyExamOwnership(teacherId: string, examId: string): Promise<boolean> {
+  if (!isValidUuid(examId)) return false;
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data } = await sb
+      .from('exams')
+      .select('id')
+      .eq('id', examId)
+      .eq('teacher_id', teacherId)
+      .maybeSingle();
+    return Boolean(data?.id);
+  }
+  const ws = getFallbackWorkspace(teacherId);
+  return ws.exams.some((e) => e.id === examId);
+}
+
+export async function verifySubmissionOwnership(
+  teacherId: string,
+  submissionId: string,
+  expected?: { studentId?: string; examId?: string }
+): Promise<boolean> {
+  if (!isValidUuid(submissionId)) return false;
+  if (expected?.studentId && !isValidUuid(expected.studentId)) return false;
+  if (expected?.examId && !isValidUuid(expected.examId)) return false;
+
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    let query = sb
+      .from('exam_submissions')
+      .select('id')
+      .eq('id', submissionId)
+      .eq('teacher_id', teacherId);
+    if (expected?.studentId) query = query.eq('student_id', expected.studentId);
+    if (expected?.examId) query = query.eq('exam_id', expected.examId);
+    const { data } = await query.maybeSingle();
+    return Boolean(data?.id);
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  return ws.submissions.some(
+    (s) =>
+      s.id === submissionId &&
+      (!expected?.studentId || s.studentId === expected.studentId) &&
+      (!expected?.examId || s.examId === expected.examId)
+  );
+}
+
+// ============================================================================
 // Classes
 // ============================================================================
 
@@ -713,20 +797,36 @@ export async function getStudentPrivateMemo(teacherId: string, studentId: string
   return ws.privateMemos[studentId] || '';
 }
 
-/** 메모2(강사 비공개) 전용 저장 — 일반 학생 API와 완전 물리 분리 */
+/** 메모2(강사 비공개) 전용 저장 — 일반 학생 API와 완전 물리 분리 (teacher_id 고정) */
 export async function saveStudentPrivateMemo(
   teacherId: string,
   studentId: string,
   privateMemo: string
 ): Promise<string> {
+  const nowIso = new Date().toISOString();
   const sb = getSupabaseAdmin();
   if (sb) {
-    await sb.from('student_private_memos').upsert({
-      student_id: studentId,
-      teacher_id: teacherId,
-      private_memo: privateMemo,
-      updated_at: new Date().toISOString(),
-    });
+    const { data: existing } = await sb
+      .from('student_private_memos')
+      .select('student_id')
+      .eq('student_id', studentId)
+      .eq('teacher_id', teacherId)
+      .maybeSingle();
+
+    if (existing) {
+      await sb
+        .from('student_private_memos')
+        .update({ private_memo: privateMemo, updated_at: nowIso })
+        .eq('student_id', studentId)
+        .eq('teacher_id', teacherId);
+    } else {
+      await sb.from('student_private_memos').insert({
+        student_id: studentId,
+        teacher_id: teacherId,
+        private_memo: privateMemo,
+        updated_at: nowIso,
+      });
+    }
     return privateMemo;
   }
 
@@ -755,6 +855,7 @@ export async function createOrUpdateExam(
   }
 ): Promise<Exam> {
   const nowIso = new Date().toISOString();
+  const isUpdate = Boolean(input.id);
   const examId = input.id || crypto.randomUUID();
   const exam: Exam = {
     id: examId,
@@ -771,17 +872,33 @@ export async function createOrUpdateExam(
 
   const sb = getSupabaseAdmin();
   if (sb) {
-    await sb.from('exams').upsert({
-      id: exam.id,
-      teacher_id: teacherId,
-      class_id: exam.classId,
-      title: exam.title,
-      exam_date: exam.examDate,
-      week_key: exam.weekKey,
-      week_label: exam.weekLabel,
-      next_homework: exam.nextHomework,
-      pdf_discarded_at: exam.pdfDiscardedAt,
-    });
+    if (isUpdate) {
+      await sb
+        .from('exams')
+        .update({
+          class_id: exam.classId,
+          title: exam.title,
+          exam_date: exam.examDate,
+          week_key: exam.weekKey,
+          week_label: exam.weekLabel,
+          next_homework: exam.nextHomework,
+          pdf_discarded_at: exam.pdfDiscardedAt,
+        })
+        .eq('id', exam.id)
+        .eq('teacher_id', teacherId);
+    } else {
+      await sb.from('exams').insert({
+        id: exam.id,
+        teacher_id: teacherId,
+        class_id: exam.classId,
+        title: exam.title,
+        exam_date: exam.examDate,
+        week_key: exam.weekKey,
+        week_label: exam.weekLabel,
+        next_homework: exam.nextHomework,
+        pdf_discarded_at: exam.pdfDiscardedAt,
+      });
+    }
 
     await sb.from('exam_questions').delete().eq('exam_id', exam.id).eq('teacher_id', teacherId);
     if (exam.questions.length > 0) {
@@ -1101,7 +1218,20 @@ export async function upsertParentMessage(
       updated_at: nowIso,
     };
 
-    await sb.from('parent_messages').upsert(record, { onConflict: 'submission_id' });
+    if (existing) {
+      await sb
+        .from('parent_messages')
+        .update({
+          draft_text: record.draft_text,
+          sent_confirmed: record.sent_confirmed,
+          sent_confirmed_at: record.sent_confirmed_at,
+          updated_at: record.updated_at,
+        })
+        .eq('id', existing.id)
+        .eq('teacher_id', teacherId);
+    } else {
+      await sb.from('parent_messages').insert(record);
+    }
     return {
       id: record.id,
       submissionId: record.submission_id,
