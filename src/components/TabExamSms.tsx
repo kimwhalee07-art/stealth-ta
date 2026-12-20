@@ -473,10 +473,12 @@ export function TabExamSms({
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <input
+                id="exam-pdf-file-input"
                 type="file"
                 accept="application/pdf"
+                className="input-control"
                 onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
-                style={{ fontSize: 13 }}
+                style={{ fontSize: 13, minHeight: 44 }}
               />
               <button type="submit" className="btn btn-primary" disabled={parsingPdf || !pdfFile}>
                 <FileUp size={14} /> {parsingPdf ? '파싱 및 원본 파기 중...' : 'PDF 1회 파싱 후 저장'}

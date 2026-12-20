@@ -828,8 +828,29 @@ button {
   .btn,
   .btn-sm,
   .select-control,
-  .input-control {
+  .input-control,
+  input[type='file'] {
     min-height: 44px;
+  }
+
+  input[type='file'] {
+    height: 44px;
+    width: 100%;
+    max-width: 100%;
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+
+  input[type='file']::file-selector-button {
+    min-height: 30px;
+    padding: 0 10px;
+    margin-right: 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    font-weight: 600;
+    cursor: pointer;
   }
 
   .btn-icon {
