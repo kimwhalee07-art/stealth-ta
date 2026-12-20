@@ -839,6 +839,11 @@ a {
   color: var(--text);
 }
 
+.segmented-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .segmented-btn.active {
   background: var(--surface);
   color: var(--blue);

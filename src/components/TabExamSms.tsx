@@ -60,6 +60,31 @@ const STEP_ITEMS: Array<{ step: ExamSmsStep; label: string }> = [
   { step: 3, label: '3. 분석 · 문자' },
 ];
 
+function AutoGrowTextarea(props: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(120, el.scrollHeight + 2)}px`;
+  }, [props.value]);
+  return (
+    <textarea
+      ref={ref}
+      className="textarea"
+      rows={4}
+      style={{ minHeight: 120, resize: 'none', overflow: 'hidden' }}
+      value={props.value}
+      onChange={(e) => props.onChange(e.target.value)}
+      placeholder={props.placeholder}
+    />
+  );
+}
+
 function habitPillClass(errorType: ErrorHabitType): string {
   switch (errorType) {
     case '개념 부족':
@@ -544,6 +569,7 @@ export function TabExamSms(props: TabExamSmsProps) {
             role="tab"
             aria-selected={displayStep === item.step}
             className={`segmented-btn ${displayStep === item.step ? 'active' : ''}`}
+            disabled={!activeExam && item.step !== 1}
             onClick={() => {
               if (!activeExam && item.step !== 1) return;
               onStepChange(item.step);
@@ -561,7 +587,9 @@ export function TabExamSms(props: TabExamSmsProps) {
             <div>
               <h2 className="card-title">시험 등록</h2>
               <p className="card-sub">
-                {selectedWeekLabel} · 시험지나 답지 PDF를 올리면 문항과 정답을 정리합니다.
+                {exams.length === 0
+                  ? `${selectedWeekLabel}에 아직 시험이 없습니다. 시험지나 답지 PDF를 올려 첫 시험을 등록하세요.`
+                  : `${selectedWeekLabel} · 시험지나 답지 PDF를 올리면 문항과 정답을 정리합니다.`}
               </p>
             </div>
 
@@ -685,6 +713,17 @@ export function TabExamSms(props: TabExamSmsProps) {
               </div>
             </div>
 
+            {questionsToShow.length === 0 && editingQuestions === null ? (
+              <div className="empty" style={{ padding: '28px 16px 30px' }}>
+                <span className="empty-icon">
+                  <FileText size={20} />
+                </span>
+                <div className="empty-title">아직 문항이 없습니다</div>
+                <p className="empty-desc" style={{ marginBottom: 0 }}>
+                  위에서 PDF를 올리면 문항과 정답이 자동으로 정리됩니다.
+                </p>
+              </div>
+            ) : (
             <div className="table-wrap">
               <table className="table table-wide">
                 <thead>
@@ -829,6 +868,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                 </tbody>
               </table>
             </div>
+            )}
           </div>
         </div>
       )}
@@ -1213,13 +1253,9 @@ export function TabExamSms(props: TabExamSmsProps) {
                           </button>
                         )}
                       </div>
-                      <textarea
-                        className="textarea"
-                        rows={5}
+                      <AutoGrowTextarea
                         value={draftText}
-                        onChange={(e) =>
-                          setDraftEdits((prev) => ({ ...prev, [st.id]: e.target.value }))
-                        }
+                        onChange={(v) => setDraftEdits((prev) => ({ ...prev, [st.id]: v }))}
                         placeholder="'분석 · 문자 생성'을 누르면 강사님 말투로 학부모 문자 초안이 만들어집니다."
                       />
                     </div>
