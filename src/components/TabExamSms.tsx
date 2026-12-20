@@ -124,6 +124,9 @@ export function TabExamSms(props: TabExamSmsProps) {
   const [lessonStatus, setLessonStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const lessonRef = useRef(lesson);
   const lessonTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lessonSavingRef = useRef(false);
+  const lessonPendingRef = useRef(false);
+  const lessonExamIdRef = useRef<string>('');
 
   useEffect(() => {
     setNewExamDate(defaultExamDate);
@@ -137,6 +140,8 @@ export function TabExamSms(props: TabExamSmsProps) {
       notes: activeExam?.lessonNotes || '',
     };
     lessonRef.current = next;
+    lessonExamIdRef.current = activeExam?.id || '';
+    lessonPendingRef.current = false;
     setLesson(next);
     setLessonStatus('idle');
     setDraftEdits({});
@@ -177,37 +182,48 @@ export function TabExamSms(props: TabExamSmsProps) {
     [examSubmissions, examMessages]
   );
 
-  const persistLesson = useCallback(
-    async (values: { progress: string; homework: string; notes: string }) => {
-      if (!activeExam) return;
+  // 저장 요청은 한 번에 하나씩 순서대로 보내 이전 값이 나중에 덮어쓰지 않도록 함
+  const persistLesson = useCallback(async () => {
+    const examId = lessonExamIdRef.current;
+    if (!examId) return;
+    if (lessonSavingRef.current) {
+      lessonPendingRef.current = true;
+      return;
+    }
+    lessonSavingRef.current = true;
+    try {
+      const values = { ...lessonRef.current };
       setLessonStatus('saving');
-      try {
-        const res = await fetch('/api/exams', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: activeExam.id,
-            lessonProgress: values.progress,
-            lessonHomework: values.homework,
-            lessonNotes: values.notes,
-          }),
-        });
-        if (res.ok) {
-          const latest = lessonRef.current;
-          if (
-            latest.progress === values.progress &&
-            latest.homework === values.homework &&
-            latest.notes === values.notes
-          ) {
-            setLessonStatus('saved');
-          }
+      const res = await fetch('/api/exams', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: examId,
+          lessonProgress: values.progress,
+          lessonHomework: values.homework,
+          lessonNotes: values.notes,
+        }),
+      });
+      if (res.ok && lessonExamIdRef.current === examId) {
+        const latest = lessonRef.current;
+        if (
+          latest.progress === values.progress &&
+          latest.homework === values.homework &&
+          latest.notes === values.notes
+        ) {
+          setLessonStatus('saved');
         }
-      } catch {
-        // ignore network hiccup; next edit retries
       }
-    },
-    [activeExam]
-  );
+    } catch {
+      // 다음 입력이나 blur 시 다시 시도
+    } finally {
+      lessonSavingRef.current = false;
+      if (lessonPendingRef.current) {
+        lessonPendingRef.current = false;
+        void persistLesson();
+      }
+    }
+  }, []);
 
   function updateLesson(patch: Partial<{ progress: string; homework: string; notes: string }>) {
     const next = { ...lessonRef.current, ...patch };
@@ -216,8 +232,8 @@ export function TabExamSms(props: TabExamSmsProps) {
     setLessonStatus('idle');
     if (lessonTimer.current) clearTimeout(lessonTimer.current);
     lessonTimer.current = setTimeout(() => {
-      void persistLesson(next);
-    }, 700);
+      void persistLesson();
+    }, 600);
   }
 
   if (!activeClass) {
@@ -1024,7 +1040,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                   onChange={(e) => updateLesson({ progress: e.target.value })}
                   onBlur={() => {
                     if (lessonTimer.current) clearTimeout(lessonTimer.current);
-                    void persistLesson(lessonRef.current);
+                    void persistLesson();
                   }}
                 />
               </label>
@@ -1038,7 +1054,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                   onChange={(e) => updateLesson({ homework: e.target.value })}
                   onBlur={() => {
                     if (lessonTimer.current) clearTimeout(lessonTimer.current);
-                    void persistLesson(lessonRef.current);
+                    void persistLesson();
                   }}
                 />
               </label>
@@ -1052,7 +1068,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                   onChange={(e) => updateLesson({ notes: e.target.value })}
                   onBlur={() => {
                     if (lessonTimer.current) clearTimeout(lessonTimer.current);
-                    void persistLesson(lessonRef.current);
+                    void persistLesson();
                   }}
                 />
               </label>
