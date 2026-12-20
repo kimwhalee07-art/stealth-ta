@@ -721,6 +721,21 @@ button {
 }
 
 /* ==================== Responsive ==================== */
+/* Desktop (>=769px): restore full select labels (avoid mobile ellipsis truncation) */
+@media (min-width: 769px) {
+  #topbar-class-select {
+    min-width: 142px;
+  }
+  #topbar-week-select {
+    min-width: 184px;
+  }
+  .exam-select-group .select-control,
+  .insights-header .select-control {
+    min-width: 430px;
+    max-width: 100%;
+  }
+}
+
 @media (max-width: 900px) {
   .split-layout {
     grid-template-columns: 1fr;
