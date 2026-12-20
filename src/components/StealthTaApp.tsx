@@ -161,12 +161,37 @@ export function StealthTaApp() {
 
   return (
     <div className="app-shell">
-      {/* 상단 공통 바: [반 선택 ▾] + [주차 자동 분류 ▾] + [설정 ⚙] */}
+      {/* 상단 공통 바: 모바일 2행 컴팩트(1행 워크스페이스명+우측, 2행 반+주차 나란히) */}
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="topbar-left">
+          <div className="topbar-row-1">
             <span className="workspace-mark">강의 운영</span>
+            <div className="topbar-right">
+              <span className="badge" title="현재 저장소 연결 상태">
+                {workspace.runtime.mode === 'supabase' ? 'Supabase' : '폴백 DB'}
+              </span>
+              <button
+                id="topbar-settings-btn"
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowSettings(true)}
+              >
+                <Settings size={14} /> 설정
+              </button>
+              <button
+                id="topbar-logout-btn"
+                type="button"
+                className="btn btn-ghost btn-icon"
+                onClick={handleLogout}
+                title="로그아웃 / 계정 전환"
+                aria-label="로그아웃"
+              >
+                <LogOut size={16} />
+              </button>
+            </div>
+          </div>
 
+          <div className="topbar-row-2">
             <select
               id="topbar-class-select"
               aria-label="반 선택"
@@ -204,33 +229,10 @@ export function StealthTaApp() {
             </select>
 
             {session.isDemo ? (
-              <span className="badge badge-navy">예시 체험 모드</span>
+              <span className="badge badge-navy topbar-desktop-badge">예시 체험 모드</span>
             ) : (
-              <span className="badge">{session.email}</span>
+              <span className="badge topbar-desktop-badge">{session.email}</span>
             )}
-          </div>
-
-          <div className="topbar-right">
-            <span className="badge" title="현재 저장소 연결 상태">
-              {workspace.runtime.mode === 'supabase' ? 'Supabase DB' : '로컬 폴백 DB'}
-            </span>
-            <button
-              id="topbar-settings-btn"
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setShowSettings(true)}
-            >
-              <Settings size={14} /> 설정
-            </button>
-            <button
-              id="topbar-logout-btn"
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={handleLogout}
-              title="로그아웃 / 계정 전환"
-            >
-              <LogOut size={14} />
-            </button>
           </div>
         </div>
       </header>
@@ -285,6 +287,8 @@ export function StealthTaApp() {
             selectedClassId={activeClass?.id || ''}
             selectedWeekKey={selectedWeekKey}
             selectedWeekLabel={selectedWeekLabel}
+            isDemo={session.isDemo}
+            teacherEmail={session.email}
             onSelectClass={(id) => {
               setSelectedClassId(id);
               const firstEx = workspace.exams.find((e) => e.classId === id);
@@ -374,7 +378,7 @@ export function StealthTaApp() {
           <button
             id="open-terms-btn"
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm terms-trigger-btn"
             style={{ fontSize: 12, padding: '2px 6px' }}
             onClick={() => setShowTerms(true)}
           >

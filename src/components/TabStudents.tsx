@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowUp,
   ClipboardPaste,
   Eye,
   Lock,
@@ -236,7 +237,7 @@ export function TabStudents({
       ) : (
         <div className="split-layout">
           {/* 좌측: 학생 목록 */}
-          <div className="card" style={{ overflow: 'hidden' }}>
+          <div id="student-list-card" className="card" style={{ overflow: 'hidden' }}>
             <div className="card-header" style={{ padding: '12px 14px' }}>
               <span style={{ fontWeight: 700, fontSize: 13.5 }}>학생 목록 ({students.length})</span>
             </div>
@@ -248,11 +249,22 @@ export function TabStudents({
                   <button
                     key={st.id}
                     type="button"
-                    onClick={() => setSelectedStudentId(st.id)}
+                    onClick={() => {
+                      setSelectedStudentId(st.id);
+                      if (typeof window !== 'undefined' && window.innerWidth <= 900) {
+                        requestAnimationFrame(() => {
+                          document.getElementById('student-detail-panel')?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start',
+                          });
+                        });
+                      }
+                    }}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
+                      minHeight: 48,
                       padding: '11px 14px',
                       border: 'none',
                       borderBottom: '1px solid var(--border-subtle)',
@@ -279,15 +291,29 @@ export function TabStudents({
 
           {/* 우측: 학생 상세 */}
           {activeStudent && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div id="student-detail-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14, scrollMarginTop: 100 }}>
               {/* 주차별 성적 추이 */}
               <div className="card card-pad">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <div>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                  <div style={{ minWidth: 0, flex: '1 1 200px' }}>
                     <h2 className="card-title">{activeStudent.name} · 주차별 성적 추이</h2>
                     <p className="card-subtitle">학생 점수(딥 네이비) vs 반 평균(슬레이트 점선)</p>
                   </div>
-                  <span className="tabular badge">{activeStudent.parentPhone || '연락처 미등록'}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span className="tabular badge">{activeStudent.parentPhone || '연락처 미등록'}</span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm mobile-only-inline"
+                      onClick={() => {
+                        document.getElementById('student-list-card')?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'start',
+                        });
+                      }}
+                    >
+                      <ArrowUp size={13} /> 목록
+                    </button>
+                  </div>
                 </div>
 
                 {studentHistory.length === 0 ? (
@@ -516,16 +542,16 @@ export function TabStudents({
       {showBulkModal && (
         <div className="modal-backdrop" onClick={() => setShowBulkModal(false)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <div className="card-header">
-              <div>
+            <div className="modal-header-row">
+              <div style={{ minWidth: 0, flex: 1 }}>
                 <h2 className="card-title">명단 복붙 일괄 등록 ({activeClass.name})</h2>
                 <p className="card-subtitle">카톡·엑셀에서 복사한 줄을 그대로 붙여넣으세요 (이름, 전화번호, 메모1 자동 인식)</p>
               </div>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowBulkModal(false)}>
-                <X size={16} />
+              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setShowBulkModal(false)} aria-label="닫기">
+                <X size={18} />
               </button>
             </div>
-            <div className="card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="modal-body-scroll card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <textarea
                 id="bulk-paste-textarea"
                 className="textarea-control"
@@ -562,21 +588,20 @@ export function TabStudents({
                   </div>
                 </div>
               )}
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowBulkModal(false)}>
-                  취소
-                </button>
-                <button
-                  id="bulk-paste-submit-btn"
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleBulkInsert}
-                  disabled={bulkSaving || parsedBulkRows.length === 0}
-                >
-                  {bulkSaving ? '등록 중...' : `${parsedBulkRows.length}명 일괄 등록`}
-                </button>
-              </div>
+            </div>
+            <div className="modal-sticky-footer">
+              <button type="button" className="btn btn-secondary" onClick={() => setShowBulkModal(false)}>
+                취소
+              </button>
+              <button
+                id="bulk-paste-submit-btn"
+                type="button"
+                className="btn btn-primary"
+                onClick={handleBulkInsert}
+                disabled={bulkSaving || parsedBulkRows.length === 0}
+              >
+                {bulkSaving ? '등록 중...' : `${parsedBulkRows.length}명 일괄 등록`}
+              </button>
             </div>
           </div>
         </div>
@@ -586,13 +611,13 @@ export function TabStudents({
       {viewerImageUrl && (
         <div className="modal-backdrop" onClick={() => setViewerImageUrl(null)}>
           <div className="modal-panel" style={{ maxWidth: 720 }} onClick={(e) => e.stopPropagation()}>
-            <div className="card-header">
-              <h3 className="card-title">{viewerCaption}</h3>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setViewerImageUrl(null)}>
-                <X size={16} />
+            <div className="modal-header-row">
+              <h3 className="card-title" style={{ minWidth: 0, flex: 1 }}>{viewerCaption}</h3>
+              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setViewerImageUrl(null)} aria-label="닫기">
+                <X size={18} />
               </button>
             </div>
-            <div className="card-pad" style={{ textAlign: 'center', background: 'var(--bg-subtle)' }}>
+            <div className="modal-body-scroll card-pad" style={{ textAlign: 'center', background: 'var(--bg-subtle)' }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={viewerImageUrl}

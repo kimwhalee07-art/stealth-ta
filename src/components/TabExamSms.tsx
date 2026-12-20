@@ -347,11 +347,12 @@ export function TabExamSms({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* 시험 선택 바 */}
-      <div className="card card-pad" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)' }}>현재 시험</span>
+      <div className="card card-pad exam-select-bar">
+        <div className="exam-select-group">
+          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)', flexShrink: 0 }}>현재 시험</span>
           {exams.length > 0 ? (
             <select
+              id="exam-selector-control"
               className="select-control"
               value={activeExam?.id || ''}
               onChange={(e) => {
@@ -708,16 +709,16 @@ export function TabExamSms({
                 </select>
               </label>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, justifyContent: 'center' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, justifyContent: 'center' }}>
+                <label className="checkbox-row" style={{ fontSize: 13 }}>
                   <input type="checkbox" checked={maskTopName} onChange={(e) => setMaskTopName(e.target.checked)} />
                   <span>상단 이름 영역 자동 마스킹 / 크롭 적용</span>
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                <label className="checkbox-row" style={{ fontSize: 13 }}>
                   <input type="checkbox" checked={frontNameChecked} onChange={(e) => setFrontNameChecked(e.target.checked)} />
                   <span>앞장 이름 확인 완료</span>
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--text-muted)' }}>
+                <label className="checkbox-row" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                   <input
                     type="checkbox"
                     checked={simulateBackWarning}
@@ -894,7 +895,7 @@ export function TabExamSms({
 
                       <button
                         type="button"
-                        className="btn btn-secondary btn-sm"
+                        className="btn btn-secondary btn-sm sms-ai-run-btn"
                         onClick={() => handleRunAnalysisAndSms(st.id)}
                         disabled={runningStudentId === st.id || !activeExam}
                       >
@@ -955,7 +956,7 @@ export function TabExamSms({
 
                       {/* 학부모 문자 초안 편집기 */}
                       <div>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
                           <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
                             학부모 문자 초안 (브랜드·워터마크 0 · 직접 수정 가능)
                           </span>
@@ -980,8 +981,8 @@ export function TabExamSms({
                       </div>
 
                       {/* 액션 버튼 3종: [복사] / [문자앱 열기] / [보냄 확인] 1탭 (자동 발송완료 금지) */}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <div className="sms-action-row">
+                        <div className="sms-action-left">
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"

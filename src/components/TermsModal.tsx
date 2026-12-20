@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Shield, X } from 'lucide-react';
 
 interface TermsModalProps {
@@ -8,20 +8,28 @@ interface TermsModalProps {
 }
 
 export function TermsModal({ onClose }: TermsModalProps) {
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
-        <div className="card-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Shield size={16} color="var(--navy)" />
+        <div className="modal-header-row">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+            <Shield size={16} color="var(--navy)" style={{ flexShrink: 0 }} />
             <h2 className="card-title">이용 안내 및 자료·개인정보 처리 원칙</h2>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-            <X size={16} />
+          <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="닫기">
+            <X size={18} />
           </button>
         </div>
 
-        <div className="card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13, color: 'var(--text-secondary)' }}>
+        <div className="modal-body-scroll card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13, color: 'var(--text-secondary)' }}>
           <div style={{ padding: 12, background: 'var(--bg-subtle)', borderRadius: 4, border: '1px solid var(--border-subtle)', fontWeight: 600, color: 'var(--text-primary)' }}>
             업로드 자료의 적법 이용 권한은 강사에게 있음 · 원본 PDF 즉시 파기 · 시험지 사진 1년 보관 후 자동 파기 · AI 학습 보조용
           </div>
@@ -42,11 +50,11 @@ export function TermsModal({ onClose }: TermsModalProps) {
               <strong>AI 학습 보조용:</strong> 판독이 불확실한 답안은 추측하지 않고 &apos;판독 보류&apos;로 표시하며, 최종 발송 판단과 확인은 강사가 직접 수행합니다.
             </li>
           </ul>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 6 }}>
-            <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>
-              확인
-            </button>
-          </div>
+        </div>
+        <div className="modal-sticky-footer">
+          <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>
+            확인
+          </button>
         </div>
       </div>
     </div>

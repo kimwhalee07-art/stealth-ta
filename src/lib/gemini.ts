@@ -46,7 +46,7 @@ export async function parseExamPdfMetadata(params: {
 반드시 순수 JSON 배열만 출력하세요.`;
 
       const response = await client.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
         contents: [
           {
             role: 'user',
@@ -122,7 +122,7 @@ export async function analyzeSolutionCauses(params: {
   pageImagesBase64?: string[];
 }): Promise<{ analyses: QuestionAnalysis[]; usedGemini: boolean; modelUsed: string }> {
   const client = getGeminiClient();
-  const modelUsed = 'gemini-2.5-pro';
+  const modelUsed = 'gemini-3.8-flash';
 
   if (client) {
     try {
@@ -205,7 +205,7 @@ export async function generateParentSms(params: {
   settings: TeacherSettings;
 }): Promise<{ draftText: string; usedGemini: boolean; modelUsed: string }> {
   const client = getGeminiClient();
-  const modelUsed = 'gemini-2.5-flash-lite';
+  const modelUsed = 'gemini-3.5-flash-lite';
   const { smsOptions, toneSamples, subjectPreset, defaultNextHomework } = params.settings;
   const homework = params.exam.nextHomework || defaultNextHomework;
 

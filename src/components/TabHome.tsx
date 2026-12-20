@@ -21,6 +21,8 @@ interface TabHomeProps {
   selectedClassId: string;
   selectedWeekKey: string;
   selectedWeekLabel: string;
+  isDemo?: boolean;
+  teacherEmail?: string;
   onSelectClass: (classId: string) => void;
   onCreateClass: (input: { name: string; subject: SubjectPreset; scheduleNote: string }) => Promise<void>;
   onGoUnsentSms: () => void;
@@ -37,6 +39,8 @@ export function TabHome({
   selectedClassId,
   selectedWeekKey,
   selectedWeekLabel,
+  isDemo,
+  teacherEmail,
   onSelectClass,
   onCreateClass,
   onGoUnsentSms,
@@ -83,10 +87,17 @@ export function TabHome({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* 상단 액션 헤더 */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: '-0.02em' }}>
-            {selectedWeekLabel} 운영 현황
-          </h1>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: '-0.02em' }}>
+              {selectedWeekLabel} 운영 현황
+            </h1>
+            {isDemo ? (
+              <span className="badge badge-navy mobile-only-inline">예시 체험 모드</span>
+            ) : teacherEmail ? (
+              <span className="badge mobile-only-inline">{teacherEmail}</span>
+            ) : null}
+          </div>
           <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
             미발송 문자와 답안지 확인 경고를 한눈에 처리하세요.
           </p>
@@ -146,8 +157,8 @@ export function TabHome({
         {showNewClass && (
           <form
             onSubmit={handleCreateClass}
-            className="card card-pad"
-            style={{ marginBottom: 14, display: 'grid', gridTemplateColumns: '1fr 120px 1fr auto', gap: 8, alignItems: 'end' }}
+            className="card card-pad new-class-form"
+            style={{ marginBottom: 14 }}
           >
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>반 이름</span>

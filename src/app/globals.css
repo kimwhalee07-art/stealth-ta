@@ -46,6 +46,9 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   background: var(--bg-page);
   color: var(--text-primary);
   font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
@@ -74,6 +77,8 @@ button {
 /* ==================== Layout Shell ==================== */
 .app-shell {
   min-height: 100vh;
+  width: 100%;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
 }
@@ -94,22 +99,35 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
 }
 
-.topbar-left {
+.topbar-row-1 {
+  display: contents;
+}
+
+.topbar-row-1 .workspace-mark {
+  order: 1;
+}
+
+.topbar-row-2 {
+  order: 2;
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
   flex: 1;
   min-width: 0;
 }
 
 .topbar-right {
+  order: 3;
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+.topbar-desktop-badge {
+  display: inline-flex;
 }
 
 .workspace-mark {
@@ -120,9 +138,10 @@ button {
   font-size: 14px;
   color: var(--navy);
   letter-spacing: -0.02em;
-  padding-right: 8px;
+  padding-right: 10px;
   border-right: 1px solid var(--border-subtle);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .select-control,
@@ -133,7 +152,15 @@ button {
   border-radius: var(--radius-sm);
   padding: 7px 10px;
   color: var(--text-primary);
+  max-width: 100%;
+  min-width: 0;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.select-control {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .select-control:focus,
@@ -196,6 +223,7 @@ button {
   max-width: 1200px;
   margin: 0 auto;
   padding: 20px 16px 40px;
+  min-width: 0;
 }
 
 /* ==================== Buttons ==================== */
@@ -271,12 +299,21 @@ button {
   font-size: 12.5px;
 }
 
+.btn-icon {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
 /* ==================== Cards & Surfaces ==================== */
 .card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-xs);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .card-pad {
@@ -291,6 +328,17 @@ button {
   padding: 14px 18px;
   border-bottom: 1px solid var(--border-subtle);
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.modal-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: nowrap;
 }
 
 .card-title {
@@ -359,12 +407,14 @@ button {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+  min-width: 0;
 }
 
 .grid-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+  min-width: 0;
 }
 
 .split-layout {
@@ -372,6 +422,75 @@ button {
   grid-template-columns: 300px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
+  min-width: 0;
+}
+
+.grid-2 > *,
+.grid-3 > *,
+.split-layout > * {
+  min-width: 0;
+}
+
+/* Exam & Insights Select Bars */
+.exam-select-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.exam-select-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.insights-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Step 3 Action Buttons */
+.sms-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sms-action-left {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Checkbox Row */
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.checkbox-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  accent-color: var(--navy);
+}
+
+/* Student Detail Mobile Back Button */
+.mobile-only-inline {
+  display: none;
 }
 
 /* ==================== KPI Shortcut Cards ==================== */
@@ -414,6 +533,7 @@ button {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 16px;
+  min-width: 0;
 }
 
 .step-item {
@@ -425,6 +545,7 @@ button {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   text-align: left;
+  min-width: 0;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
@@ -459,7 +580,9 @@ button {
 /* ==================== Tables ==================== */
 .table-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .data-table {
@@ -500,11 +623,31 @@ button {
   width: 100%;
   max-width: 660px;
   max-height: 90vh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
+}
+
+.modal-body-scroll {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.modal-sticky-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  padding: 12px 18px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* ==================== Auth Gate ==================== */
@@ -566,6 +709,15 @@ button {
   border: 1px dashed #94a3b8;
   border-radius: var(--radius-md);
   padding: 14px;
+  min-width: 0;
+}
+
+/* ==================== New Class Form Grid ==================== */
+.new-class-form {
+  display: grid;
+  grid-template-columns: 1fr 120px 1fr auto;
+  gap: 8px;
+  align-items: end;
 }
 
 /* ==================== Responsive ==================== */
@@ -576,24 +728,161 @@ button {
   .grid-3 {
     grid-template-columns: 1fr;
   }
+  .new-class-form {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 768px) {
+  /* Compact 2-row Mobile Header (~88px) */
+  .topbar-inner {
+    padding: 6px 12px 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .topbar-row-1 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    gap: 8px;
+    order: 0;
+  }
+
+  .topbar-row-2 {
+    width: 100%;
+    gap: 6px;
+    order: 0;
+  }
+
+  .topbar-row-2 .select-control {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    min-height: 44px;
+    font-size: 13px;
+    padding: 6px 8px;
+  }
+
+  .workspace-mark {
+    border-right: none;
+    padding-right: 0;
+    font-size: 14.5px;
+  }
+
+  .topbar-desktop-badge {
+    display: none;
+  }
+
   .desktop-tabs {
     display: none;
   }
+
   .grid-2 {
     grid-template-columns: 1fr;
   }
+
   .stepper {
     grid-template-columns: 1fr;
   }
+
   .main-container {
-    padding: 14px 12px 84px;
+    padding: 14px 12px 88px;
   }
+
+  .card-pad {
+    padding: 14px;
+  }
+
+  .card-header {
+    padding: 12px 14px;
+  }
+
+  /* Prevent horizontal overflow on exam/insights select controls */
+  .exam-select-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .exam-select-group {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: 6px;
+  }
+
+  .exam-select-group .select-control,
+  .insights-header .select-control {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .insights-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* Touch Targets >= 44px on mobile */
+  .btn,
+  .btn-sm,
+  .select-control,
+  .input-control {
+    min-height: 44px;
+  }
+
+  .btn-icon {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .checkbox-row {
+    min-height: 44px;
+  }
+
+  .checkbox-row input[type='checkbox'] {
+    width: 20px;
+    height: 20px;
+  }
+
+  .terms-trigger-btn {
+    min-height: 44px;
+    padding: 0 10px !important;
+  }
+
+  /* Step 3 Action Buttons: 2-column 44px grid on mobile */
+  .sms-action-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .sms-action-left {
+    display: contents;
+  }
+
+  .sms-action-row .btn,
+  .sms-action-row a.btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .sms-ai-run-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .mobile-only-inline {
+    display: inline-flex;
+  }
+
   .legal-footer {
-    padding-bottom: 72px;
+    padding-bottom: 76px;
   }
+
   .mobile-bottom-nav {
     position: fixed;
     left: 0;
@@ -605,23 +894,27 @@ button {
     background: var(--bg-surface);
     border-top: 1px solid var(--border-strong);
   }
+
   .mobile-nav-btn {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 3px;
+    min-height: 54px;
     padding: 8px 4px;
     background: transparent;
     border: none;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
   }
+
   .mobile-nav-btn.active {
     color: var(--navy);
     background: var(--navy-soft);
   }
+
   .toast {
     bottom: 74px;
     right: 12px;

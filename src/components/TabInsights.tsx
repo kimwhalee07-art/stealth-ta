@@ -86,14 +86,15 @@ export function TabInsights({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <div>
+      <div className="insights-header">
+        <div style={{ minWidth: 0 }}>
           <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{activeClass.name} 모아보기</h1>
           <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
             반 전체 최다 오답 문항 Top 3 · 오답 습관별 학생 묶어보기 (순수 코드 집계 0원)
           </p>
         </div>
         <select
+          id="insights-exam-select"
           className="select-control"
           value={activeExam.id}
           onChange={(e) => onSelectExam(e.target.value)}
