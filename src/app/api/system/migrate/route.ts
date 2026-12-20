@@ -29,7 +29,15 @@ export async function POST(req: Request) {
 
   const errors: string[] = [];
   for (const conn of candidates) {
-    const client = new Client({ connectionString: conn, ssl: { rejectUnauthorized: false } });
+    let cleaned = conn;
+    try {
+      const u = new URL(conn);
+      u.searchParams.delete('sslmode');
+      cleaned = u.toString();
+    } catch {
+      // keep original
+    }
+    const client = new Client({ connectionString: cleaned, ssl: { rejectUnauthorized: false } });
     try {
       await client.connect();
 
