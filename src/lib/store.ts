@@ -414,6 +414,7 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
       createdAt: s.created_at,
       updatedAt: s.updated_at,
     }));
+    students.sort((a, b) => a.name.localeCompare(b.name, 'ko'));
 
     const questionsByExam = new Map<string, ExamQuestion[]>();
     for (const q of questionsRes.data || []) {
@@ -519,11 +520,12 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
   }
 
   const ws = getFallbackWorkspace(teacherId);
+  const sortedStudents = [...ws.students].sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   return {
     runtime,
     settings: ws.settings,
     classes: ws.classes,
-    students: ws.students, // 메모2(privateMemos) 물리 제외!
+    students: sortedStudents, // 메모2(privateMemos) 물리 제외!
     exams: ws.exams,
     submissions: ws.submissions,
     messages: ws.messages,

@@ -590,19 +590,28 @@ export function TabExamSms(props: TabExamSmsProps) {
 
             <div className="stack-sm">
               <span className="field-label">시험지 · 답지 PDF</span>
-              <input
-                id="exam-pdf-file-input"
-                type="file"
-                accept="application/pdf"
-                className="input"
-                onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
-                style={{ paddingTop: 8, paddingBottom: 8 }}
-              />
-              {pdfFile && (
-                <span className="field-hint">
-                  {pdfFile.name} · {formatBytes(pdfFile.size)}
+              <div className="row" style={{ gap: 10, flexWrap: 'nowrap' }}>
+                <label
+                  htmlFor="exam-pdf-file-input"
+                  className="btn btn-secondary"
+                  style={{ cursor: 'pointer' }}
+                >
+                  <FileUp size={15} /> PDF 선택
+                </label>
+                <span
+                  className="field-hint"
+                  style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  {pdfFile ? `${pdfFile.name} · ${formatBytes(pdfFile.size)}` : '선택된 파일 없음'}
                 </span>
-              )}
+                <input
+                  id="exam-pdf-file-input"
+                  type="file"
+                  accept="application/pdf"
+                  onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
+                  style={{ display: 'none' }}
+                />
+              </div>
             </div>
 
             <div className="row" style={{ justifyContent: 'flex-end' }}>
@@ -1140,7 +1149,7 @@ export function TabExamSms(props: TabExamSmsProps) {
 
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm sms-ai-run-btn"
+                      className="btn btn-soft btn-sm sms-ai-run-btn"
                       onClick={() => handleRunAnalysisAndSms(st.id)}
                       disabled={runningStudentId === st.id || !activeExam}
                     >

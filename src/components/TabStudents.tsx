@@ -373,7 +373,7 @@ export function TabStudents({
                 </div>
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm"
+                  className="btn btn-secondary btn-sm mobile-only-inline"
                   onClick={() => {
                     document.getElementById('student-list-card')?.scrollIntoView({
                       behavior: 'smooth',

@@ -414,6 +414,16 @@ a {
   background: #d1fae5;
 }
 
+.btn-soft {
+  background: var(--blue-soft);
+  color: var(--blue);
+  border-color: transparent;
+}
+
+.btn-soft:hover:not(:disabled) {
+  background: #dbeafe;
+}
+
 .btn-sm {
   height: 32px;
   padding: 0 10px;
@@ -1205,6 +1215,10 @@ a {
   overflow: hidden;
 }
 
+.mobile-only-inline {
+  display: none;
+}
+
 .sheet-row {
   display: flex;
   align-items: center;
@@ -1272,6 +1286,9 @@ a {
   .table-wide {
     min-width: 640px;
   }
+  .mobile-only-inline {
+    display: inline-flex;
+  }
 }
 
 @media (max-width: 768px) {
@@ -1327,6 +1344,14 @@ a {
   .page-head {
     align-items: flex-start;
     margin-bottom: 16px;
+  }
+
+  .page-head > .btn {
+    width: 100%;
+  }
+
+  .mobile-only-inline {
+    display: inline-flex;
   }
 
   .page-title {

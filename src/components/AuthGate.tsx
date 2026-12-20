@@ -219,7 +219,7 @@ export function AuthGate({ existingSession, onAuthenticated }: AuthGateProps) {
         <div className="auth-demo">
           <div style={{ flex: 1, minWidth: 180 }}>
             <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--blue)', marginBottom: 3 }}>
-              예시 데이터로 둘러보기
+              처음이신가요? 예시로 먼저 보기
             </div>
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.5 }}>
               고2 미적분반 · 학생 5명 · 8문항 시험 예시로 바로 체험합니다.
@@ -232,7 +232,7 @@ export function AuthGate({ existingSession, onAuthenticated }: AuthGateProps) {
             onClick={handleDemoEnter}
             disabled={busy}
           >
-            <Eye size={14} /> 예시 데이터로 둘러보기
+            <Eye size={14} /> 체험하기
           </button>
         </div>
 

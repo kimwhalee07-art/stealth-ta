@@ -171,7 +171,7 @@ export function TabInsights({
                   <div
                     className="progress-fill"
                     style={{
-                      width: `${Math.max(item.wrongRate, 2)}%`,
+                      width: item.wrongRate === 0 ? '0%' : `${Math.max(item.wrongRate, 2)}%`,
                       background: item.wrongRate >= 50 ? 'var(--red)' : 'var(--blue)',
                     }}
                   />
