@@ -1,0 +1,1141 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { hashPassword, isValidBetaInviteCode, verifyPassword } from './auth';
+import {
+  createInitialDemoState,
+  DEMO_TEACHER_EMAIL,
+  DEMO_TEACHER_ID,
+  DEMO_TEACHER_PASSWORD,
+  InternalDemoStoreState,
+} from './demo-seed';
+import { isGeminiConfigured } from './gemini';
+import {
+  ClassRoom,
+  Exam,
+  ExamQuestion,
+  ExamSubmission,
+  ParentMessage,
+  QuestionAnalysis,
+  StorageRuntimeStatus,
+  Student,
+  SubjectPreset,
+  SubmissionPage,
+  TeacherSettings,
+  WorkspaceSnapshot,
+} from './types';
+
+export interface TeacherAccountRecord {
+  teacherId: string;
+  email: string;
+  passwordHash: string;
+  isDemo: boolean;
+  inviteVerified: boolean;
+  inviteCodeUsed: string | null;
+  createdAt: string;
+}
+
+interface MultiTenantFallbackDb {
+  accounts: Record<string, TeacherAccountRecord>; // keyed by teacherId
+  workspaces: Record<string, InternalDemoStoreState>; // keyed by teacherId
+}
+
+const FALLBACK_DB_PATH = '/tmp/stealth-ta-mvp-v1.json';
+
+function createEmptyWorkspace(teacherId: string): InternalDemoStoreState {
+  const nowIso = new Date().toISOString();
+  return {
+    teacherId,
+    settings: {
+      subjectPreset: 'math',
+      toneSamples: ['', '', ''],
+      smsOptions: {
+        includeScore: true,
+        includeWrongItems: true,
+        includeNextHomework: true,
+        includeEncouragement: true,
+        includeClassAverage: false,
+      },
+      defaultNextHomework: '',
+      updatedAt: nowIso,
+    },
+    classes: [],
+    students: [],
+    privateMemos: {},
+    exams: [],
+    submissions: [],
+    messages: [],
+    scoreHistory: [],
+  };
+}
+
+let memoryDb: MultiTenantFallbackDb | null = null;
+
+function ensureFallbackDb(): MultiTenantFallbackDb {
+  if (memoryDb) return memoryDb;
+
+  try {
+    if (fs.existsSync(FALLBACK_DB_PATH)) {
+      const raw = fs.readFileSync(FALLBACK_DB_PATH, 'utf-8');
+      const parsed = JSON.parse(raw) as MultiTenantFallbackDb;
+      if (parsed && parsed.accounts && parsed.workspaces) {
+        memoryDb = parsed;
+        return memoryDb;
+      }
+    }
+  } catch (err) {
+    console.warn('[store] Failed to read fallback DB, reinitializing:', err);
+  }
+
+  const demoAccount: TeacherAccountRecord = {
+    teacherId: DEMO_TEACHER_ID,
+    email: DEMO_TEACHER_EMAIL,
+    passwordHash: hashPassword(DEMO_TEACHER_PASSWORD),
+    isDemo: true,
+    inviteVerified: true,
+    inviteCodeUsed: 'DEMO',
+    createdAt: new Date().toISOString(),
+  };
+
+  memoryDb = {
+    accounts: {
+      [DEMO_TEACHER_ID]: demoAccount,
+    },
+    workspaces: {
+      [DEMO_TEACHER_ID]: createInitialDemoState(DEMO_TEACHER_ID),
+    },
+  };
+  persistFallbackDb();
+  return memoryDb;
+}
+
+function persistFallbackDb() {
+  if (!memoryDb) return;
+  try {
+    fs.writeFileSync(FALLBACK_DB_PATH, JSON.stringify(memoryDb, null, 2), 'utf-8');
+  } catch (err) {
+    console.warn('[store] Unable to write fallback DB to /tmp:', err);
+  }
+}
+
+export function isSupabaseConfigured(): boolean {
+  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+}
+
+function getSupabaseAdmin(): SupabaseClient | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) return null;
+  return createClient(url, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
+
+function getSupabaseAnon(): SupabaseClient | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return null;
+  return createClient(url, anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
+
+function getFallbackWorkspace(teacherId: string): InternalDemoStoreState {
+  const db = ensureFallbackDb();
+  if (!db.workspaces[teacherId]) {
+    // 데모 계정만 예시 데이터 시드, 그 외 신규 강사는 항상 빈 워크스페이스
+    db.workspaces[teacherId] =
+      teacherId === DEMO_TEACHER_ID
+        ? createInitialDemoState(DEMO_TEACHER_ID)
+        : createEmptyWorkspace(teacherId);
+    persistFallbackDb();
+  }
+  return db.workspaces[teacherId];
+}
+
+// ============================================================================
+// Auth & Beta Invite Code Gate
+// ============================================================================
+
+export async function registerTeacherAccount(emailRaw: string, password: string): Promise<{
+  teacherId: string;
+  email: string;
+  isDemo: boolean;
+  inviteVerified: boolean;
+}> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!email || !email.includes('@')) {
+    throw new Error('올바른 이메일 주소를 입력해 주세요.');
+  }
+  if (password.length < 6) {
+    throw new Error('비밀번호는 6자 이상으로 입력해 주세요.');
+  }
+  if (email === DEMO_TEACHER_EMAIL.toLowerCase()) {
+    throw new Error('예약된 데모 계정 이메일입니다. 다른 이메일을 사용해 주세요.');
+  }
+
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data, error } = await sb.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+    });
+    if (error || !data.user) {
+      throw new Error(error?.message || '회원가입에 실패했습니다.');
+    }
+    const teacherId = data.user.id;
+    await sb.from('teacher_profiles').upsert({
+      teacher_id: teacherId,
+      email,
+      invite_verified: false,
+      is_demo: false,
+    });
+    await sb.from('teacher_settings').upsert({
+      teacher_id: teacherId,
+      subject_preset: 'math',
+      tone_samples: ['', '', ''],
+    });
+    return { teacherId, email, isDemo: false, inviteVerified: false };
+  }
+
+  const db = ensureFallbackDb();
+  const exists = Object.values(db.accounts).find((a) => a.email.toLowerCase() === email);
+  if (exists) {
+    throw new Error('이미 가입된 이메일입니다. 로그인해 주세요.');
+  }
+
+  const teacherId = crypto.randomUUID();
+  db.accounts[teacherId] = {
+    teacherId,
+    email,
+    passwordHash: hashPassword(password),
+    isDemo: false,
+    inviteVerified: false,
+    inviteCodeUsed: null,
+    createdAt: new Date().toISOString(),
+  };
+  // 중요: 실제 강사 신규 가입 시 예시 데이터를 절대 넣지 않고 깨끗한 빈 방으로 시작
+  db.workspaces[teacherId] = createEmptyWorkspace(teacherId);
+  persistFallbackDb();
+
+  return { teacherId, email, isDemo: false, inviteVerified: false };
+}
+
+export async function loginTeacherAccount(emailRaw: string, password: string): Promise<{
+  teacherId: string;
+  email: string;
+  isDemo: boolean;
+  inviteVerified: boolean;
+}> {
+  const email = emailRaw.trim().toLowerCase();
+  const sbAnon = getSupabaseAnon();
+  const sbAdmin = getSupabaseAdmin();
+
+  if (sbAnon && sbAdmin) {
+    const { data, error } = await sbAnon.auth.signInWithPassword({ email, password });
+    if (error || !data.user) {
+      throw new Error('이메일 또는 비밀번호가 올바르지 않습니다.');
+    }
+    const { data: profile } = await sbAdmin
+      .from('teacher_profiles')
+      .select('invite_verified, is_demo')
+      .eq('teacher_id', data.user.id)
+      .maybeSingle();
+
+    return {
+      teacherId: data.user.id,
+      email: data.user.email || email,
+      isDemo: Boolean(profile?.is_demo),
+      inviteVerified: Boolean(profile?.invite_verified),
+    };
+  }
+
+  const db = ensureFallbackDb();
+  const acc = Object.values(db.accounts).find((a) => a.email.toLowerCase() === email);
+  if (!acc || !verifyPassword(password, acc.passwordHash)) {
+    throw new Error('이메일 또는 비밀번호가 올바르지 않습니다.');
+  }
+
+  return {
+    teacherId: acc.teacherId,
+    email: acc.email,
+    isDemo: acc.isDemo,
+    inviteVerified: acc.inviteVerified,
+  };
+}
+
+export async function verifyTeacherInviteCode(teacherId: string, codeRaw: string): Promise<boolean> {
+  const code = codeRaw.trim();
+  const sb = getSupabaseAdmin();
+
+  let valid = isValidBetaInviteCode(code);
+  if (!valid && sb) {
+    const { data } = await sb
+      .from('beta_invite_codes')
+      .select('code')
+      .eq('code', code)
+      .eq('is_active', true)
+      .maybeSingle();
+    if (data?.code) valid = true;
+  }
+
+  if (!valid) return false;
+
+  if (sb) {
+    await sb
+      .from('teacher_profiles')
+      .update({
+        invite_verified: true,
+        invite_code_used: code,
+        verified_at: new Date().toISOString(),
+      })
+      .eq('teacher_id', teacherId);
+    return true;
+  }
+
+  const db = ensureFallbackDb();
+  if (db.accounts[teacherId]) {
+    db.accounts[teacherId].inviteVerified = true;
+    db.accounts[teacherId].inviteCodeUsed = code;
+    persistFallbackDb();
+  }
+  return true;
+}
+
+export async function getOrCreateDemoTeacherSession(): Promise<{
+  teacherId: string;
+  email: string;
+  isDemo: boolean;
+  inviteVerified: boolean;
+}> {
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data: users } = await sb.auth.admin.listUsers();
+    let demoUser = users?.users?.find((u) => u.email === DEMO_TEACHER_EMAIL);
+    if (!demoUser) {
+      const { data: created } = await sb.auth.admin.createUser({
+        email: DEMO_TEACHER_EMAIL,
+        password: DEMO_TEACHER_PASSWORD,
+        email_confirm: true,
+        user_metadata: { role: 'demo_teacher' },
+      });
+      demoUser = created?.user ?? undefined;
+    }
+    const teacherId = demoUser?.id || DEMO_TEACHER_ID;
+    await sb.from('teacher_profiles').upsert({
+      teacher_id: teacherId,
+      email: DEMO_TEACHER_EMAIL,
+      invite_verified: true,
+      invite_code_used: 'DEMO',
+      is_demo: true,
+    });
+    return {
+      teacherId,
+      email: DEMO_TEACHER_EMAIL,
+      isDemo: true,
+      inviteVerified: true,
+    };
+  }
+
+  ensureFallbackDb();
+  return {
+    teacherId: DEMO_TEACHER_ID,
+    email: DEMO_TEACHER_EMAIL,
+    isDemo: true,
+    inviteVerified: true,
+  };
+}
+
+// ============================================================================
+// Workspace Snapshot (메모2는 절대 포함하지 않음)
+// ============================================================================
+
+export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: string): Promise<WorkspaceSnapshot> {
+  const sb = getSupabaseAdmin();
+  const runtime: StorageRuntimeStatus = {
+    mode: sb ? 'supabase' : 'local-fallback',
+    supabaseConfigured: Boolean(sb),
+    geminiConfigured: isGeminiConfigured(),
+    teacherEmail,
+  };
+
+  if (sb) {
+    const [
+      settingsRes,
+      classesRes,
+      studentsRes,
+      examsRes,
+      questionsRes,
+      submissionsRes,
+      pagesRes,
+      analysesRes,
+      messagesRes,
+      historyRes,
+    ] = await Promise.all([
+      sb.from('teacher_settings').select('*').eq('teacher_id', teacherId).maybeSingle(),
+      sb.from('classes').select('*').eq('teacher_id', teacherId).order('created_at', { ascending: true }),
+      sb.from('students').select('id, class_id, name, parent_phone, public_memo, created_at, updated_at').eq('teacher_id', teacherId).order('created_at', { ascending: true }),
+      sb.from('exams').select('*').eq('teacher_id', teacherId).order('exam_date', { ascending: false }),
+      sb.from('exam_questions').select('*').eq('teacher_id', teacherId).order('question_number', { ascending: true }),
+      sb.from('exam_submissions').select('*').eq('teacher_id', teacherId),
+      sb.from('submission_pages').select('*').eq('teacher_id', teacherId).order('page_number', { ascending: true }),
+      sb.from('question_analyses').select('*').eq('teacher_id', teacherId).order('question_number', { ascending: true }),
+      sb.from('parent_messages').select('*').eq('teacher_id', teacherId),
+      sb.from('weekly_score_history').select('*').eq('teacher_id', teacherId).order('recorded_at', { ascending: true }),
+    ]);
+
+    const settingsRow = settingsRes.data;
+    const settings: TeacherSettings = settingsRow
+      ? {
+          subjectPreset: settingsRow.subject_preset as SubjectPreset,
+          toneSamples: Array.isArray(settingsRow.tone_samples) ? settingsRow.tone_samples : ['', '', ''],
+          smsOptions: settingsRow.sms_options,
+          defaultNextHomework: settingsRow.default_next_homework || '',
+          updatedAt: settingsRow.updated_at,
+        }
+      : createEmptyWorkspace(teacherId).settings;
+
+    const classes: ClassRoom[] = (classesRes.data || []).map((c) => ({
+      id: c.id,
+      name: c.name,
+      subject: c.subject as SubjectPreset,
+      scheduleNote: c.schedule_note || '',
+      createdAt: c.created_at,
+    }));
+
+    const students: Student[] = (studentsRes.data || []).map((s) => ({
+      id: s.id,
+      classId: s.class_id,
+      name: s.name,
+      parentPhone: s.parent_phone || '',
+      publicMemo: s.public_memo || '',
+      createdAt: s.created_at,
+      updatedAt: s.updated_at,
+    }));
+
+    const questionsByExam = new Map<string, ExamQuestion[]>();
+    for (const q of questionsRes.data || []) {
+      const list = questionsByExam.get(q.exam_id) || [];
+      list.push({
+        questionNumber: q.question_number,
+        unitName: q.unit_name,
+        difficulty: q.difficulty,
+        correctAnswer: q.correct_answer,
+        points: Number(q.points),
+        solutionTrapSummary: q.solution_trap_summary || '',
+      });
+      questionsByExam.set(q.exam_id, list);
+    }
+
+    const exams: Exam[] = (examsRes.data || []).map((e) => ({
+      id: e.id,
+      classId: e.class_id,
+      title: e.title,
+      examDate: e.exam_date,
+      weekKey: e.week_key,
+      weekLabel: e.week_label,
+      nextHomework: e.next_homework || '',
+      pdfDiscardedAt: e.pdf_discarded_at,
+      questions: questionsByExam.get(e.id) || [],
+      createdAt: e.created_at,
+    }));
+
+    const pagesBySub = new Map<string, SubmissionPage[]>();
+    for (const p of pagesRes.data || []) {
+      const list = pagesBySub.get(p.submission_id) || [];
+      list.push({
+        id: p.id,
+        submissionId: p.submission_id,
+        pageNumber: p.page_number,
+        storagePath: p.storage_path,
+        widthPx: p.width_px,
+        heightPx: p.height_px,
+        sizeBytes: p.size_bytes,
+        uploadedAt: p.uploaded_at,
+        retentionExpiresAt: p.retention_expires_at,
+      });
+      pagesBySub.set(p.submission_id, list);
+    }
+
+    const analysesBySub = new Map<string, QuestionAnalysis[]>();
+    for (const a of analysesRes.data || []) {
+      const list = analysesBySub.get(a.submission_id) || [];
+      list.push({
+        questionNumber: a.question_number,
+        studentAnswer: a.student_answer,
+        isCorrect: a.is_correct,
+        errorType: a.error_type,
+        causeSummary: a.cause_summary,
+        status: a.status,
+      });
+      analysesBySub.set(a.submission_id, list);
+    }
+
+    const submissions: ExamSubmission[] = (submissionsRes.data || []).map((sub) => ({
+      id: sub.id,
+      examId: sub.exam_id,
+      studentId: sub.student_id,
+      score: sub.score === null ? null : Number(sub.score),
+      totalScore: Number(sub.total_score),
+      frontNameVerified: sub.front_name_verified,
+      nameCropMasked: sub.name_crop_masked,
+      handwritingWarning: sub.handwriting_warning,
+      handwritingWarningReason: sub.handwriting_warning_reason || '',
+      warningResolved: sub.warning_resolved,
+      pages: pagesBySub.get(sub.id) || [],
+      analyses: analysesBySub.get(sub.id) || [],
+      updatedAt: sub.updated_at,
+    }));
+
+    const messages: ParentMessage[] = (messagesRes.data || []).map((m) => ({
+      id: m.id,
+      submissionId: m.submission_id,
+      studentId: m.student_id,
+      examId: m.exam_id,
+      draftText: m.draft_text,
+      sentConfirmed: m.sent_confirmed,
+      sentConfirmedAt: m.sent_confirmed_at,
+      updatedAt: m.updated_at,
+    }));
+
+    const scoreHistory = (historyRes.data || []).map((h) => ({
+      id: h.id,
+      studentId: h.student_id,
+      classId: h.class_id,
+      weekKey: h.week_key,
+      weekLabel: h.week_label,
+      examTitle: h.exam_title,
+      score: Number(h.score),
+      classAverage: Number(h.class_average),
+      recordedAt: h.recorded_at,
+    }));
+
+    return { runtime, settings, classes, students, exams, submissions, messages, scoreHistory };
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  return {
+    runtime,
+    settings: ws.settings,
+    classes: ws.classes,
+    students: ws.students, // 메모2(privateMemos) 물리 제외!
+    exams: ws.exams,
+    submissions: ws.submissions,
+    messages: ws.messages,
+    scoreHistory: ws.scoreHistory,
+  };
+}
+
+// ============================================================================
+// Settings
+// ============================================================================
+
+export async function updateTeacherSettings(teacherId: string, next: Partial<TeacherSettings>): Promise<TeacherSettings> {
+  const nowIso = new Date().toISOString();
+  const sb = getSupabaseAdmin();
+
+  if (sb) {
+    const { data: current } = await sb.from('teacher_settings').select('*').eq('teacher_id', teacherId).maybeSingle();
+    const merged: TeacherSettings = {
+      subjectPreset: (next.subjectPreset || current?.subject_preset || 'math') as SubjectPreset,
+      toneSamples: next.toneSamples ?? current?.tone_samples ?? ['', '', ''],
+      smsOptions: next.smsOptions ?? current?.sms_options ?? {
+        includeScore: true,
+        includeWrongItems: true,
+        includeNextHomework: true,
+        includeEncouragement: true,
+        includeClassAverage: false,
+      },
+      defaultNextHomework: next.defaultNextHomework ?? current?.default_next_homework ?? '',
+      updatedAt: nowIso,
+    };
+    await sb.from('teacher_settings').upsert({
+      teacher_id: teacherId,
+      subject_preset: merged.subjectPreset,
+      tone_samples: merged.toneSamples,
+      sms_options: merged.smsOptions,
+      default_next_homework: merged.defaultNextHomework,
+      updated_at: nowIso,
+    });
+    return merged;
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  ws.settings = {
+    ...ws.settings,
+    ...next,
+    smsOptions: next.smsOptions ? { ...ws.settings.smsOptions, ...next.smsOptions } : ws.settings.smsOptions,
+    updatedAt: nowIso,
+  };
+  persistFallbackDb();
+  return ws.settings;
+}
+
+// ============================================================================
+// Classes
+// ============================================================================
+
+export async function createClassRoom(
+  teacherId: string,
+  input: { name: string; subject: SubjectPreset; scheduleNote?: string }
+): Promise<ClassRoom> {
+  const nowIso = new Date().toISOString();
+  const cls: ClassRoom = {
+    id: crypto.randomUUID(),
+    name: input.name.trim(),
+    subject: input.subject,
+    scheduleNote: (input.scheduleNote || '').trim(),
+    createdAt: nowIso,
+  };
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    await sb.from('classes').insert({
+      id: cls.id,
+      teacher_id: teacherId,
+      name: cls.name,
+      subject: cls.subject,
+      schedule_note: cls.scheduleNote,
+    });
+    return cls;
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  ws.classes.push(cls);
+  persistFallbackDb();
+  return cls;
+}
+
+// ============================================================================
+// Students & Physically Separated Private Memo (메모2)
+// ============================================================================
+
+export async function bulkCreateStudents(
+  teacherId: string,
+  classId: string,
+  rows: Array<{ name: string; parentPhone: string; publicMemo?: string }>
+): Promise<Student[]> {
+  const nowIso = new Date().toISOString();
+  const created: Student[] = rows
+    .filter((r) => r.name.trim().length > 0)
+    .map((r) => ({
+      id: crypto.randomUUID(),
+      classId,
+      name: r.name.trim(),
+      parentPhone: (r.parentPhone || '').trim(),
+      publicMemo: (r.publicMemo || '').trim(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    }));
+
+  if (created.length === 0) return [];
+
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    await sb.from('students').insert(
+      created.map((s) => ({
+        id: s.id,
+        teacher_id: teacherId,
+        class_id: s.classId,
+        name: s.name,
+        parent_phone: s.parentPhone,
+        public_memo: s.publicMemo,
+      }))
+    );
+    return created;
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  ws.students.push(...created);
+  persistFallbackDb();
+  return created;
+}
+
+export async function updateStudentPublicFields(
+  teacherId: string,
+  studentId: string,
+  patch: Partial<Pick<Student, 'name' | 'parentPhone' | 'publicMemo'>>
+): Promise<Student | null> {
+  const nowIso = new Date().toISOString();
+  const sb = getSupabaseAdmin();
+
+  if (sb) {
+    const updateData: Record<string, string> = { updated_at: nowIso };
+    if (patch.name !== undefined) updateData.name = patch.name.trim();
+    if (patch.parentPhone !== undefined) updateData.parent_phone = patch.parentPhone.trim();
+    if (patch.publicMemo !== undefined) updateData.public_memo = patch.publicMemo;
+
+    const { data } = await sb
+      .from('students')
+      .update(updateData)
+      .eq('id', studentId)
+      .eq('teacher_id', teacherId)
+      .select('id, class_id, name, parent_phone, public_memo, created_at, updated_at')
+      .maybeSingle();
+
+    if (!data) return null;
+    return {
+      id: data.id,
+      classId: data.class_id,
+      name: data.name,
+      parentPhone: data.parent_phone || '',
+      publicMemo: data.public_memo || '',
+      createdAt: data.created_at,
+      updatedAt: data.updated_at,
+    };
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  const target = ws.students.find((s) => s.id === studentId);
+  if (!target) return null;
+  if (patch.name !== undefined) target.name = patch.name.trim();
+  if (patch.parentPhone !== undefined) target.parentPhone = patch.parentPhone.trim();
+  if (patch.publicMemo !== undefined) target.publicMemo = patch.publicMemo;
+  target.updatedAt = nowIso;
+  persistFallbackDb();
+  return target;
+}
+
+/** 메모2(강사 비공개) 전용 읽기 — 일반 학생 API와 완전 물리 분리 */
+export async function getStudentPrivateMemo(teacherId: string, studentId: string): Promise<string> {
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data } = await sb
+      .from('student_private_memos')
+      .select('private_memo')
+      .eq('student_id', studentId)
+      .eq('teacher_id', teacherId)
+      .maybeSingle();
+    return data?.private_memo || '';
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  return ws.privateMemos[studentId] || '';
+}
+
+/** 메모2(강사 비공개) 전용 저장 — 일반 학생 API와 완전 물리 분리 */
+export async function saveStudentPrivateMemo(
+  teacherId: string,
+  studentId: string,
+  privateMemo: string
+): Promise<string> {
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    await sb.from('student_private_memos').upsert({
+      student_id: studentId,
+      teacher_id: teacherId,
+      private_memo: privateMemo,
+      updated_at: new Date().toISOString(),
+    });
+    return privateMemo;
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  ws.privateMemos[studentId] = privateMemo;
+  persistFallbackDb();
+  return privateMemo;
+}
+
+// ============================================================================
+// Exams & Questions (원본 PDF 보관 금지, 메타데이터만 저장)
+// ============================================================================
+
+export async function createOrUpdateExam(
+  teacherId: string,
+  input: {
+    id?: string;
+    classId: string;
+    title: string;
+    examDate: string;
+    weekKey: string;
+    weekLabel: string;
+    nextHomework: string;
+    pdfDiscardedAt?: string | null;
+    questions: ExamQuestion[];
+  }
+): Promise<Exam> {
+  const nowIso = new Date().toISOString();
+  const examId = input.id || crypto.randomUUID();
+  const exam: Exam = {
+    id: examId,
+    classId: input.classId,
+    title: input.title.trim(),
+    examDate: input.examDate,
+    weekKey: input.weekKey,
+    weekLabel: input.weekLabel,
+    nextHomework: input.nextHomework,
+    pdfDiscardedAt: input.pdfDiscardedAt ?? null,
+    questions: input.questions,
+    createdAt: nowIso,
+  };
+
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    await sb.from('exams').upsert({
+      id: exam.id,
+      teacher_id: teacherId,
+      class_id: exam.classId,
+      title: exam.title,
+      exam_date: exam.examDate,
+      week_key: exam.weekKey,
+      week_label: exam.weekLabel,
+      next_homework: exam.nextHomework,
+      pdf_discarded_at: exam.pdfDiscardedAt,
+    });
+
+    await sb.from('exam_questions').delete().eq('exam_id', exam.id).eq('teacher_id', teacherId);
+    if (exam.questions.length > 0) {
+      await sb.from('exam_questions').insert(
+        exam.questions.map((q) => ({
+          teacher_id: teacherId,
+          exam_id: exam.id,
+          question_number: q.questionNumber,
+          unit_name: q.unitName,
+          difficulty: q.difficulty,
+          correct_answer: q.correctAnswer,
+          points: q.points,
+          solution_trap_summary: q.solutionTrapSummary,
+        }))
+      );
+    }
+    return exam;
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  const idx = ws.exams.findIndex((e) => e.id === exam.id);
+  if (idx >= 0) {
+    ws.exams[idx] = { ...ws.exams[idx], ...exam };
+  } else {
+    ws.exams.unshift(exam);
+  }
+  persistFallbackDb();
+  return exam;
+}
+
+// ============================================================================
+// Submissions, Pages (Private Storage + 60s Signed URL), Analyses & Messages
+// ============================================================================
+
+export async function upsertSubmissionMeta(
+  teacherId: string,
+  input: {
+    examId: string;
+    studentId: string;
+    score?: number | null;
+    frontNameVerified?: boolean;
+    nameCropMasked?: boolean;
+    handwritingWarning?: boolean;
+    handwritingWarningReason?: string;
+    warningResolved?: boolean;
+    analyses?: QuestionAnalysis[];
+  }
+): Promise<ExamSubmission> {
+  const nowIso = new Date().toISOString();
+  const sb = getSupabaseAdmin();
+
+  if (sb) {
+    const { data: existing } = await sb
+      .from('exam_submissions')
+      .select('*')
+      .eq('teacher_id', teacherId)
+      .eq('exam_id', input.examId)
+      .eq('student_id', input.studentId)
+      .maybeSingle();
+
+    const subId = existing?.id || crypto.randomUUID();
+    const record = {
+      id: subId,
+      teacher_id: teacherId,
+      exam_id: input.examId,
+      student_id: input.studentId,
+      score: input.score !== undefined ? input.score : (existing?.score ?? null),
+      total_score: existing?.total_score ?? 100,
+      front_name_verified: input.frontNameVerified ?? existing?.front_name_verified ?? false,
+      name_crop_masked: input.nameCropMasked ?? existing?.name_crop_masked ?? false,
+      handwriting_warning: input.handwritingWarning ?? existing?.handwriting_warning ?? false,
+      handwriting_warning_reason: input.handwritingWarningReason ?? existing?.handwriting_warning_reason ?? '',
+      warning_resolved: input.warningResolved ?? existing?.warning_resolved ?? false,
+      updated_at: nowIso,
+    };
+
+    await sb.from('exam_submissions').upsert(record);
+
+    if (input.analyses) {
+      await sb.from('question_analyses').delete().eq('submission_id', subId).eq('teacher_id', teacherId);
+      if (input.analyses.length > 0) {
+        await sb.from('question_analyses').insert(
+          input.analyses.map((a) => ({
+            teacher_id: teacherId,
+            submission_id: subId,
+            question_number: a.questionNumber,
+            student_answer: a.studentAnswer,
+            is_correct: a.isCorrect,
+            error_type: a.errorType,
+            cause_summary: a.causeSummary,
+            status: a.status,
+          }))
+        );
+      }
+    }
+
+    const snap = await getWorkspaceSnapshot(teacherId, '');
+    const found = snap.submissions.find((s) => s.id === subId);
+    if (found) return found;
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  let sub = ws.submissions.find((s) => s.examId === input.examId && s.studentId === input.studentId);
+  if (!sub) {
+    sub = {
+      id: crypto.randomUUID(),
+      examId: input.examId,
+      studentId: input.studentId,
+      score: input.score ?? null,
+      totalScore: 100,
+      frontNameVerified: input.frontNameVerified ?? false,
+      nameCropMasked: input.nameCropMasked ?? false,
+      handwritingWarning: input.handwritingWarning ?? false,
+      handwritingWarningReason: input.handwritingWarningReason ?? '',
+      warningResolved: input.warningResolved ?? false,
+      pages: [],
+      analyses: input.analyses ?? [],
+      updatedAt: nowIso,
+    };
+    ws.submissions.push(sub);
+  } else {
+    if (input.score !== undefined) sub.score = input.score;
+    if (input.frontNameVerified !== undefined) sub.frontNameVerified = input.frontNameVerified;
+    if (input.nameCropMasked !== undefined) sub.nameCropMasked = input.nameCropMasked;
+    if (input.handwritingWarning !== undefined) sub.handwritingWarning = input.handwritingWarning;
+    if (input.handwritingWarningReason !== undefined) sub.handwritingWarningReason = input.handwritingWarningReason;
+    if (input.warningResolved !== undefined) sub.warningResolved = input.warningResolved;
+    if (input.analyses !== undefined) sub.analyses = input.analyses;
+    sub.updatedAt = nowIso;
+  }
+
+  persistFallbackDb();
+  return sub;
+}
+
+export async function addSubmissionPage(
+  teacherId: string,
+  params: {
+    examId: string;
+    studentId: string;
+    pageNumber: number;
+    dataUrl: string;
+    widthPx: number;
+    heightPx: number;
+    sizeBytes: number;
+    frontNameVerified: boolean;
+    nameCropMasked: boolean;
+    handwritingWarning: boolean;
+    handwritingWarningReason: string;
+  }
+): Promise<{ submission: ExamSubmission; page: SubmissionPage }> {
+  const sub = await upsertSubmissionMeta(teacherId, {
+    examId: params.examId,
+    studentId: params.studentId,
+    frontNameVerified: params.frontNameVerified,
+    nameCropMasked: params.nameCropMasked,
+    handwritingWarning: params.handwritingWarning,
+    handwritingWarningReason: params.handwritingWarningReason,
+  });
+
+  const pageId = crypto.randomUUID();
+  const uploadedAt = new Date().toISOString();
+  const expires = new Date();
+  expires.setFullYear(expires.getFullYear() + 1);
+  const retentionExpiresAt = expires.toISOString();
+  const storagePath = `${teacherId}/${sub.id}/page-${params.pageNumber}-${pageId.slice(0, 6)}.jpg`;
+
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const base64 = params.dataUrl.replace(/^data:image\/\w+;base64,/, '');
+    const buffer = Buffer.from(base64, 'base64');
+    await sb.storage.from('exam-sheets').upload(storagePath, buffer, {
+      contentType: 'image/jpeg',
+      upsert: true,
+    });
+    await sb.from('submission_pages').insert({
+      id: pageId,
+      teacher_id: teacherId,
+      submission_id: sub.id,
+      page_number: params.pageNumber,
+      storage_path: storagePath,
+      width_px: params.widthPx,
+      height_px: params.heightPx,
+      size_bytes: params.sizeBytes,
+      uploaded_at: uploadedAt,
+      retention_expires_at: retentionExpiresAt,
+    });
+    const page: SubmissionPage = {
+      id: pageId,
+      submissionId: sub.id,
+      pageNumber: params.pageNumber,
+      storagePath,
+      widthPx: params.widthPx,
+      heightPx: params.heightPx,
+      sizeBytes: params.sizeBytes,
+      uploadedAt,
+      retentionExpiresAt,
+    };
+    return { submission: sub, page };
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  const targetSub = ws.submissions.find((s) => s.id === sub.id)!;
+  const page: SubmissionPage = {
+    id: pageId,
+    submissionId: sub.id,
+    pageNumber: params.pageNumber,
+    storagePath,
+    widthPx: params.widthPx,
+    heightPx: params.heightPx,
+    sizeBytes: params.sizeBytes,
+    uploadedAt,
+    retentionExpiresAt,
+    fallbackDataUrl: params.dataUrl,
+  };
+  targetSub.pages.push(page);
+  persistFallbackDb();
+  return { submission: targetSub, page };
+}
+
+export async function getSignedPageUrl(
+  teacherId: string,
+  pageId: string
+): Promise<{ url: string; expiresInSeconds: number } | null> {
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data: page } = await sb
+      .from('submission_pages')
+      .select('storage_path')
+      .eq('id', pageId)
+      .eq('teacher_id', teacherId)
+      .maybeSingle();
+
+    if (!page?.storage_path) return null;
+    const { data: signed, error } = await sb.storage
+      .from('exam-sheets')
+      .createSignedUrl(page.storage_path, 60); // 60초 Signed URL
+    if (error || !signed?.signedUrl) return null;
+    return { url: signed.signedUrl, expiresInSeconds: 60 };
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  for (const sub of ws.submissions) {
+    const found = sub.pages.find((p) => p.id === pageId);
+    if (found?.fallbackDataUrl) {
+      return { url: found.fallbackDataUrl, expiresInSeconds: 60 };
+    }
+  }
+  return null;
+}
+
+export async function deleteSubmissionPage(teacherId: string, pageId: string): Promise<boolean> {
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data: page } = await sb
+      .from('submission_pages')
+      .select('storage_path')
+      .eq('id', pageId)
+      .eq('teacher_id', teacherId)
+      .maybeSingle();
+    if (!page) return false;
+    await sb.storage.from('exam-sheets').remove([page.storage_path]);
+    await sb.from('submission_pages').delete().eq('id', pageId).eq('teacher_id', teacherId);
+    return true;
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  let removed = false;
+  for (const sub of ws.submissions) {
+    const before = sub.pages.length;
+    sub.pages = sub.pages.filter((p) => p.id !== pageId);
+    if (sub.pages.length < before) removed = true;
+  }
+  if (removed) persistFallbackDb();
+  return removed;
+}
+
+export async function upsertParentMessage(
+  teacherId: string,
+  input: {
+    submissionId: string;
+    studentId: string;
+    examId: string;
+    draftText?: string;
+    sentConfirmed?: boolean;
+  }
+): Promise<ParentMessage> {
+  const nowIso = new Date().toISOString();
+  const sb = getSupabaseAdmin();
+
+  if (sb) {
+    const { data: existing } = await sb
+      .from('parent_messages')
+      .select('*')
+      .eq('teacher_id', teacherId)
+      .eq('submission_id', input.submissionId)
+      .maybeSingle();
+
+    const id = existing?.id || crypto.randomUUID();
+    const sentConfirmed = input.sentConfirmed !== undefined ? input.sentConfirmed : (existing?.sent_confirmed ?? false);
+    const sentConfirmedAt =
+      input.sentConfirmed === true
+        ? nowIso
+        : input.sentConfirmed === false
+          ? null
+          : (existing?.sent_confirmed_at ?? null);
+
+    const record = {
+      id,
+      teacher_id: teacherId,
+      submission_id: input.submissionId,
+      student_id: input.studentId,
+      exam_id: input.examId,
+      draft_text: input.draftText !== undefined ? input.draftText : (existing?.draft_text ?? ''),
+      sent_confirmed: sentConfirmed,
+      sent_confirmed_at: sentConfirmedAt,
+      updated_at: nowIso,
+    };
+
+    await sb.from('parent_messages').upsert(record, { onConflict: 'submission_id' });
+    return {
+      id: record.id,
+      submissionId: record.submission_id,
+      studentId: record.student_id,
+      examId: record.exam_id,
+      draftText: record.draft_text,
+      sentConfirmed: record.sent_confirmed,
+      sentConfirmedAt: record.sent_confirmed_at,
+      updatedAt: record.updated_at,
+    };
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  let msg = ws.messages.find((m) => m.submissionId === input.submissionId);
+  if (!msg) {
+    msg = {
+      id: crypto.randomUUID(),
+      submissionId: input.submissionId,
+      studentId: input.studentId,
+      examId: input.examId,
+      draftText: input.draftText ?? '',
+      sentConfirmed: input.sentConfirmed ?? false,
+      sentConfirmedAt: input.sentConfirmed ? nowIso : null,
+      updatedAt: nowIso,
+    };
+    ws.messages.push(msg);
+  } else {
+    if (input.draftText !== undefined) msg.draftText = input.draftText;
+    if (input.sentConfirmed !== undefined) {
+      msg.sentConfirmed = input.sentConfirmed;
+      msg.sentConfirmedAt = input.sentConfirmed ? nowIso : null;
+    }
+    msg.updatedAt = nowIso;
+  }
+  persistFallbackDb();
+  return msg;
+}

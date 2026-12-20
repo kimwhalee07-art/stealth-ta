@@ -1,0 +1,151 @@
+export interface CompressedImageResult {
+  dataUrl: string;
+  widthPx: number;
+  heightPx: number;
+  sizeBytes: number;
+  originalSizeBytes: number;
+}
+
+/**
+ * 브라우저 Canvas에서 시험지 사진을 긴 변 1,600px 이상 가독성 기준으로 압축합니다.
+ * - 원본이 2,200px 초과 시 긴 변 1,800px(>= 1,600px 보장)으로 리사이즈
+ * - 원본이 1,600px 미만 시 가독성 기준(긴 변 1,600px)으로 보정
+ * - maskTopNameRegion 옵션 시 상단 이름 영역(13%)을 자동 마스킹 처리
+ */
+export async function compressExamSheetImage(
+  file: File,
+  options: { maskTopNameRegion: boolean }
+): Promise<CompressedImageResult> {
+  const bitmapUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('이미지를 불러올 수 없습니다.'));
+      el.src = bitmapUrl;
+    });
+
+    const origW = img.naturalWidth || 1600;
+    const origH = img.naturalHeight || 2133;
+    const longEdge = Math.max(origW, origH);
+
+    // 긴 변 최소 1,600px, 최대 2,000px 유지
+    let targetLong = longEdge;
+    if (longEdge > 2000) targetLong = 1800;
+    else if (longEdge < 1600) targetLong = 1600;
+
+    const scale = targetLong / longEdge;
+    const widthPx = Math.round(origW * scale);
+    const heightPx = Math.round(origH * scale);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = widthPx;
+    canvas.height = heightPx;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 컨텍스트 초기화에 실패했습니다.');
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, widthPx, heightPx);
+    ctx.drawImage(img, 0, 0, widthPx, heightPx);
+
+    if (options.maskTopNameRegion) {
+      const maskH = Math.round(heightPx * 0.13);
+      ctx.fillStyle = '#0F172A';
+      ctx.fillRect(0, 0, widthPx, maskH);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.font = `600 ${Math.max(22, Math.round(widthPx * 0.018))}px sans-serif`;
+      ctx.fillText('상단 이름 영역 자동 마스킹 완료', 28, Math.round(maskH * 0.58));
+    }
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+    const base64Length = dataUrl.length - 'data:image/jpeg;base64,'.length;
+    const sizeBytes = Math.round((base64Length * 3) / 4);
+
+    return {
+      dataUrl,
+      widthPx,
+      heightPx,
+      sizeBytes,
+      originalSizeBytes: file.size,
+    };
+  } finally {
+    URL.revokeObjectURL(bitmapUrl);
+  }
+}
+
+/**
+ * iOS / Android OS 분기 sms: URI 생성
+ * - iOS: sms:<phone>&body=<encoded>
+ * - Android/기타: sms:<phone>?body=<encoded>
+ */
+export function buildSmsHref(phone: string, body: string): string {
+  const cleanPhone = phone.replace(/[^\d+]/g, '');
+  const encoded = encodeURIComponent(body);
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const sep = isIOS ? '&' : '?';
+  return `sms:${cleanPhone}${sep}body=${encoded}`;
+}
+
+export interface ParsedStudentRow {
+  name: string;
+  parentPhone: string;
+  publicMemo: string;
+}
+
+/**
+ * 카톡/엑셀 줄 복붙 명단 파싱
+ * 지원 형식:
+ * - "김민준 010-1234-5678 메모내용"
+ * - "김민준\t010-1234-5678\t메모내용"
+ * - "김민준, 01012345678, 메모내용"
+ */
+export function parseBulkStudentLines(raw: string): ParsedStudentRow[] {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const results: ParsedStudentRow[] = [];
+  for (const line of lines) {
+    // 헤더 줄 건너뛰기
+    if (/^(이름|학생명|성명)[\t,\s]/.test(line)) continue;
+
+    const phoneMatch = line.match(/01[016789]-?\d{3,4}-?\d{4}/);
+    const rawPhone = phoneMatch ? phoneMatch[0] : '';
+    const formattedPhone = rawPhone
+      ? rawPhone.replace(/^(\d{3})-?(\d{3,4})-?(\d{4})$/, '$1-$2-$3')
+      : '';
+
+    const parts = line
+      .split(/[\t,]+/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    if (parts.length >= 2) {
+      const name = parts[0].replace(rawPhone, '').trim();
+      const rest = parts
+        .slice(1)
+        .filter((p) => p !== rawPhone && p !== formattedPhone)
+        .join(' ');
+      if (name) {
+        results.push({ name, parentPhone: formattedPhone, publicMemo: rest });
+      }
+    } else {
+      const withoutPhone = rawPhone ? line.replace(rawPhone, ' ').trim() : line;
+      const tokens = withoutPhone.split(/\s+/).filter(Boolean);
+      const name = tokens[0] || '';
+      const memo = tokens.slice(1).join(' ');
+      if (name) {
+        results.push({ name, parentPhone: formattedPhone, publicMemo: memo });
+      }
+    }
+  }
+  return results;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
