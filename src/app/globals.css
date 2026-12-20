@@ -91,6 +91,16 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* ==================== App Shell ==================== */
 
 .app-shell {

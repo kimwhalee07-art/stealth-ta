@@ -1187,22 +1187,35 @@ export function TabExamSms(props: TabExamSmsProps) {
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      className="btn btn-soft btn-sm sms-ai-run-btn"
-                      onClick={() => handleRunAnalysisAndSms(st.id)}
-                      disabled={runningStudentId === st.id || !activeExam}
-                    >
-                      {runningStudentId === st.id ? (
-                        <>
-                          <RefreshCw size={13} /> 분석 중…
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles size={13} /> 분석 · 문자 생성
-                        </>
-                      )}
-                    </button>
+                    {sub ? (
+                      <button
+                        type="button"
+                        className="btn btn-soft btn-sm sms-ai-run-btn"
+                        onClick={() => handleRunAnalysisAndSms(st.id)}
+                        disabled={runningStudentId === st.id || !activeExam}
+                      >
+                        {runningStudentId === st.id ? (
+                          <>
+                            <RefreshCw size={13} className="spin" /> 분석 중…
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles size={13} /> 분석 · 문자 생성
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm sms-ai-run-btn"
+                        onClick={() => {
+                          setUploadStudentId(st.id);
+                          onStepChange(2);
+                        }}
+                      >
+                        <Camera size={13} /> 시험지 올리기
+                      </button>
+                    )}
                   </div>
 
                   <div className="card-body stack-md" style={{ paddingTop: 14 }}>
