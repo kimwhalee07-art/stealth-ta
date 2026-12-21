@@ -1585,6 +1585,54 @@ input.roster-file-input[type='file'] {
   flex-wrap: wrap;
 }
 
+/* ==================== 일괄 문자 만들기 ==================== */
+
+.bulk-sms-head {
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bulk-sms-actions {
+  flex-wrap: wrap;
+}
+
+.bulk-sms-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-3);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.bulk-sms-confirm {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-color: var(--red-border);
+  background: var(--red-soft);
+}
+
+.bulk-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.bulk-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--blue);
+  transition: width 0.25s ease;
+}
+
 /* ==================== 시험 / 분석 / 문자 · 주차별 메모 ==================== */
 
 .info-banner {
@@ -1977,6 +2025,26 @@ input.roster-file-input[type='file'] {
   }
 
   .sms-ai-run-btn {
+    width: 100%;
+  }
+
+  .bulk-sms-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .bulk-sms-actions .btn {
+    width: 100%;
+  }
+
+  .bulk-sms-confirm > .row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bulk-sms-confirm .btn {
     width: 100%;
   }
 

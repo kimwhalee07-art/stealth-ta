@@ -187,6 +187,17 @@ export function TabExamSms(props: TabExamSmsProps) {
   // ---------- ③ 문자 ----------
   const [runningStudentId, setRunningStudentId] = useState<string | null>(null);
   const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
+  // 일괄 문자 만들기 — 미생성 학생만 / 전체 다시 만들기(확인 후) 순차 생성
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; name: string } | null>(
+    null
+  );
+  const [bulkResult, setBulkResult] = useState<{
+    total: number;
+    succeeded: number;
+    failedNames: string[];
+  } | null>(null);
+  const [confirmBulkAll, setConfirmBulkAll] = useState(false);
   const [savingMsgId, setSavingMsgId] = useState<string | null>(null);
   const [lesson, setLesson] = useState({ progress: '', homework: '', notes: '' });
   const [lessonStatus, setLessonStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -233,6 +244,8 @@ export function TabExamSms(props: TabExamSmsProps) {
     setEditingAnalyses({});
     setUploadStatus('');
     setEditingQuestions(null);
+    setBulkResult(null);
+    setConfirmBulkAll(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lessonScopeKey, activeExam?.id]);
 
@@ -758,6 +771,82 @@ export function TabExamSms(props: TabExamSmsProps) {
     }
   }
 
+  /**
+   * 일괄 문자 만들기 — 현재 반·주차의 대상 학생들에게 POST /api/messages/generate를 순차 호출
+   * - 'missing': 아직 초안이 없는 학생만
+   * - 'all': 대상 학생 전원 다시 만들기(기존 초안 덮어씀, 호출 전 확인 단계를 거침)
+   * - 한 명이 실패해도 나머지는 계속 진행하고, 끝나면 결과를 토스트·상태줄로 안내
+   */
+  async function handleBulkGenerateSms(mode: 'missing' | 'all') {
+    if (!activeClass || bulkRunning) return;
+    const cls = activeClass;
+    const wk = selectedWeekKey;
+    const wkLabel = selectedWeekLabel;
+    const lessonSnapshot = { ...lessonRef.current };
+    const scopeAtStart = `${cls.id}|${wk}`;
+    const targets = mode === 'missing' ? bulkMissingStudents : smsStudents;
+    if (targets.length === 0) {
+      onToast('일괄 생성할 학생이 없습니다.');
+      return;
+    }
+
+    setConfirmBulkAll(false);
+    setBulkResult(null);
+    setBulkRunning(true);
+    const failedNames: string[] = [];
+    let succeeded = 0;
+
+    try {
+      for (let i = 0; i < targets.length; i += 1) {
+        const st = targets[i];
+        setBulkProgress({ current: i + 1, total: targets.length, name: st.name });
+        try {
+          const res = await fetch('/api/messages/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              classId: cls.id,
+              weekKey: wk,
+              weekLabel: wkLabel,
+              studentId: st.id,
+              lessonProgress: lessonSnapshot.progress,
+              lessonHomework: lessonSnapshot.homework,
+              lessonNotes: lessonSnapshot.notes,
+            }),
+          });
+          const data = await res.json().catch(() => null);
+          if (!res.ok || !data?.message) {
+            failedNames.push(st.name);
+            continue;
+          }
+          succeeded += 1;
+          setDraftEdits((prev) => ({ ...prev, [st.id]: data.message.draftText }));
+        } catch {
+          failedNames.push(st.name);
+        }
+      }
+
+      await onRefresh();
+      const sameScope = scopeAtStart === `${classIdRef.current}|${weekKeyRef.current}`;
+      if (sameScope) {
+        setLessonStatus('saved');
+        setBulkResult({ total: targets.length, succeeded, failedNames });
+      }
+
+      const failed = failedNames.length;
+      if (failed === 0) {
+        onToast(`${targets.length}명 중 ${succeeded}명 생성 완료`);
+      } else if (succeeded === 0) {
+        onToast(`${targets.length}명 중 생성 실패 (${failed}명). 잠시 후 다시 시도해 주세요.`);
+      } else {
+        onToast(`${targets.length}명 중 ${succeeded}명 생성 완료 · ${failed}명 실패`);
+      }
+    } finally {
+      setBulkRunning(false);
+      setBulkProgress(null);
+    }
+  }
+
   function buildMessagePayload(
     studentId: string,
     sub: ExamSubmission | undefined,
@@ -840,6 +929,14 @@ export function TabExamSms(props: TabExamSmsProps) {
     const sub = examSubmissions.find((s) => s.studentId === st.id);
     return !findWeekMessage(st.id, sub)?.sentConfirmed;
   });
+
+  // 일괄 문자 만들기 대상 — 현재 목록(필터 적용 시 미발송 학생) 기준
+  const bulkMissingStudents = smsStudents.filter((st) => {
+    const sub = examSubmissions.find((s) => s.studentId === st.id);
+    return !(findWeekMessage(st.id, sub)?.draftText || '').trim();
+  });
+  const bulkGeneratedCount = smsStudents.length - bulkMissingStudents.length;
+  const singleGenerateRunning = runningStudentId !== null;
 
   const submittedCount = examSubmissions.filter((s) => s.pages.length > 0).length;
   const analyzedCount = examSubmissions.filter((s) => isAnalyzedSubmission(s)).length;
@@ -1807,6 +1904,132 @@ export function TabExamSms(props: TabExamSmsProps) {
             )}
           </div>
 
+          {/* 전체 문자 일괄 만들기 */}
+          {smsStudents.length > 0 && (
+            <div className="card card-pad stack-sm bulk-sms-card" id="bulk-sms-card">
+              <div className="row-between bulk-sms-head">
+                <div style={{ minWidth: 0 }}>
+                  <h3 className="card-title">전체 문자 일괄 만들기</h3>
+                  <p className="card-sub" style={{ marginBottom: 0 }}>
+                    {selectedWeekLabel} · 대상 <strong className="tabular" style={{ color: 'var(--text-2)' }}>{smsStudents.length}명</strong>
+                    {' '}(생성됨 {bulkGeneratedCount}명 · 미생성 {bulkMissingStudents.length}명).
+                    {activeExam
+                      ? ' 시험 점수·분석이 있는 학생은 자동으로 합쳐지고, 없으면 수업 안내만으로 생성됩니다.'
+                      : ' 오늘 진도·숙제·그외와 주차별 메모1이 자동으로 반영됩니다.'}
+                  </p>
+                </div>
+
+                {!bulkRunning && !confirmBulkAll && (
+                  <div className="row bulk-sms-actions" style={{ gap: 6, flexShrink: 0 }}>
+                    {bulkMissingStudents.length > 0 ? (
+                      <>
+                        <button
+                          id="bulk-sms-generate-btn"
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleBulkGenerateSms('missing')}
+                          disabled={singleGenerateRunning}
+                        >
+                          <Sparkles size={13} /> 미생성 학생 일괄 만들기 ({bulkMissingStudents.length}명)
+                        </button>
+                        {bulkGeneratedCount > 0 && (
+                          <button
+                            id="bulk-sms-regenerate-all-btn"
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setConfirmBulkAll(true)}
+                            disabled={singleGenerateRunning}
+                          >
+                            <RefreshCw size={13} /> 전체 다시 만들기 ({smsStudents.length}명)
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        id="bulk-sms-generate-btn"
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setConfirmBulkAll(true)}
+                        disabled={singleGenerateRunning}
+                      >
+                        <RefreshCw size={13} /> 전체 다시 만들기 ({smsStudents.length}명)
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {bulkRunning && bulkProgress && (
+                <div className="bulk-sms-status" id="bulk-sms-progress" aria-live="polite">
+                  <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <RefreshCw size={13} className="spin" style={{ color: 'var(--blue)' }} />
+                    <span id="bulk-sms-progress-text" className="tabular" style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
+                      일괄 생성 중 {bulkProgress.current}/{bulkProgress.total}명…
+                    </span>
+                    <span style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{bulkProgress.name}</span>
+                  </div>
+                  <div
+                    className="bulk-progress-track"
+                    role="progressbar"
+                    aria-label="일괄 문자 생성 진행률"
+                    aria-valuemin={0}
+                    aria-valuemax={bulkProgress.total}
+                    aria-valuenow={bulkProgress.current}
+                  >
+                    <div
+                      className="bulk-progress-fill"
+                      style={{
+                        width: `${Math.round((bulkProgress.current / bulkProgress.total) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {!bulkRunning && confirmBulkAll && (
+                <div className="bulk-sms-status bulk-sms-confirm" id="bulk-sms-confirm">
+                  <span style={{ fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.5 }}>
+                    대상 학생 {smsStudents.length}명의 문자를 새로 다시 만듭니다. 이미 만들어 직접 고친 초안도
+                    덮어써집니다.
+                  </span>
+                  <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                    <button
+                      id="bulk-sms-confirm-cancel-btn"
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setConfirmBulkAll(false)}
+                    >
+                      취소
+                    </button>
+                    <button
+                      id="bulk-sms-confirm-btn"
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => handleBulkGenerateSms('all')}
+                    >
+                      <RefreshCw size={13} /> 전체 다시 만들기
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!bulkRunning && bulkResult && (
+                <div className="bulk-sms-status" id="bulk-sms-result" aria-live="polite">
+                  {bulkResult.failedNames.length === 0 ? (
+                    <span className="saved-flag" style={{ fontSize: 12.5 }}>
+                      <CheckCircle2 size={13} /> {bulkResult.total}명 중 {bulkResult.succeeded}명 생성 완료
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--amber)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <AlertTriangle size={13} /> {bulkResult.total}명 중 {bulkResult.succeeded}명 생성 완료 ·{' '}
+                      {bulkResult.failedNames.length}명 실패 ({bulkResult.failedNames.join(', ')})
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="row-between" style={{ alignItems: 'center' }}>
             <p className="page-sub" style={{ margin: 0, fontSize: 13.5 }}>
               {activeExam && (
@@ -1913,7 +2136,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                       type="button"
                       className="btn btn-soft btn-sm sms-ai-run-btn"
                       onClick={() => handleGenerateSms(st.id)}
-                      disabled={runningStudentId === st.id}
+                      disabled={bulkRunning || runningStudentId === st.id}
                     >
                       {runningStudentId === st.id ? (
                         <>

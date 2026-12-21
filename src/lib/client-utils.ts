@@ -145,7 +145,10 @@ export function buildSmsHref(phone: string, body: string): string {
   const cleanPhone = phone.replace(/[^\d+]/g, '');
   const encoded = encodeURIComponent(body);
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  // iPadOS Safari는 데스크톱용 UA(Macintosh)를 보내므로 터치 지원 여부로 iPad를 함께 판별
+  const isIOS =
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (/Macintosh/i.test(ua) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
   const sep = isIOS ? '&' : '?';
   return `sms:${cleanPhone}${sep}body=${encoded}`;
 }
