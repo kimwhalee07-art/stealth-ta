@@ -6,9 +6,11 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   FileText,
   FileUp,
+  HelpCircle,
   Info,
   Link2,
   Pencil,
@@ -198,6 +200,7 @@ export function TabExamSms(props: TabExamSmsProps) {
     failedNames: string[];
   } | null>(null);
   const [confirmBulkAll, setConfirmBulkAll] = useState(false);
+  const [showIphoneSmsHelp, setShowIphoneSmsHelp] = useState(false);
   const [savingMsgId, setSavingMsgId] = useState<string | null>(null);
   const [lesson, setLesson] = useState({ progress: '', homework: '', notes: '' });
   const [lessonStatus, setLessonStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -1901,6 +1904,33 @@ export function TabExamSms(props: TabExamSmsProps) {
                 이번 주차에는 등록된 시험이 없습니다. 오늘 진도·숙제·전달사항과 학생별 메모만으로 수업 안내
                 문자를 만들 수 있습니다.
               </span>
+            )}
+          </div>
+
+          {/* 아이폰 문자 발송 도움말 (접이식) */}
+          <div className="sms-help-wrap">
+            <button
+              id="sms-iphone-help-toggle"
+              type="button"
+              className="sms-help-toggle"
+              aria-expanded={showIphoneSmsHelp}
+              aria-controls="sms-iphone-help-panel"
+              onClick={() => setShowIphoneSmsHelp((v) => !v)}
+            >
+              <HelpCircle size={14} /> 아이폰 문자 발송 도움말
+              <ChevronDown size={14} className={`sms-help-chevron ${showIphoneSmsHelp ? 'open' : ''}`} />
+            </button>
+            {showIphoneSmsHelp && (
+              <div className="sms-help-panel" id="sms-iphone-help-panel">
+                <div>
+                  <strong>&lsquo;전송 안 됨&rsquo;(RCS)이 뜰 때</strong> — 설정 &gt; 앱 &gt; 메시지 &gt;{' '}
+                  <b>RCS 메시지 끄기</b>
+                </div>
+                <div>
+                  <strong>보내는 주소가 이메일로 뜰 때</strong> — 설정 &gt; 앱 &gt; 메시지 &gt; 발신 및 수신 &gt;{' '}
+                  &lsquo;새로운 대화 시작&rsquo;에서 <b>본인 전화번호 선택</b>
+                </div>
+              </div>
             )}
           </div>
 
