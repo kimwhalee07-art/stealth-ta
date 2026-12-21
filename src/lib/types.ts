@@ -129,12 +129,49 @@ export interface ExamSubmission {
 
 export interface ParentMessage {
   id: string;
-  submissionId: string;
+  /** 시험 제출과 연결된 문자면 제출 id, 시험 없이 주차 기준으로 만든 문자면 null */
+  submissionId: string | null;
   studentId: string;
-  examId: string;
+  /** 시험 제출과 연결된 문자면 시험 id, 시험 없이 주차 기준으로 만든 문자면 null */
+  examId: string | null;
+  /** 주차 기준 문자에 항상 기록되는 반 id (기존 시험 문자에도 백필됨) */
+  classId: string | null;
+  /** 주차 키 (예: 2026-12-W5) */
+  weekKey: string;
   draftText: string;
   sentConfirmed: boolean;
   sentConfirmedAt: string | null;
+  updatedAt: string;
+}
+
+/** 시험이 없는 주차에도 주차별로 저장하는 수업 전달사항 (오늘 진도 · 오늘 숙제 · 전달사항) */
+export interface WeekLessonNotes {
+  id: string;
+  classId: string;
+  weekKey: string;
+  weekLabel: string;
+  lessonProgress: string;
+  lessonHomework: string;
+  lessonNotes: string;
+  updatedAt: string;
+}
+
+/** 주차별 메모1 (공개·문자 반영용) — 학생 DB·문자 생성 공용 */
+export interface WeeklyMemo {
+  id: string;
+  studentId: string;
+  weekKey: string;
+  weekLabel: string;
+  memo1: string;
+  updatedAt: string;
+}
+
+/** 주차별 메모2 (강사 비공개) — 물리 분리 저장소, 전용 API/서버 내부에서만 사용 */
+export interface WeeklyPrivateMemoRecord {
+  studentId: string;
+  weekKey: string;
+  weekLabel: string;
+  memo2: string;
   updatedAt: string;
 }
 
@@ -165,5 +202,8 @@ export interface WorkspaceSnapshot {
   exams: Exam[];
   submissions: ExamSubmission[];
   messages: ParentMessage[];
+  weekLessonNotes: WeekLessonNotes[];
+  /** 주차별 메모1만 포함 (메모2는 스냅샷에 절대 포함하지 않음) */
+  weeklyMemos: WeeklyMemo[];
   scoreHistory: WeeklyScoreRecord[];
 }

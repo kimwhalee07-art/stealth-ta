@@ -5,6 +5,9 @@ import {
   ParentMessage,
   Student,
   TeacherSettings,
+  WeekLessonNotes,
+  WeeklyMemo,
+  WeeklyPrivateMemoRecord,
   WeeklyScoreRecord,
 } from './types';
 
@@ -22,6 +25,11 @@ export interface InternalDemoStoreState {
   exams: Exam[];
   submissions: ExamSubmission[];
   messages: ParentMessage[];
+  weekLessonNotes: WeekLessonNotes[];
+  /** 주차별 메모1 (공개·문자 반영용) */
+  weeklyMemos: WeeklyMemo[];
+  /** 주차별 메모2 (강사 비공개) — 스냅샷에는 포함하지 않음 */
+  weeklyPrivateMemos: WeeklyPrivateMemoRecord[];
   scoreHistory: WeeklyScoreRecord[];
 }
 
@@ -464,6 +472,8 @@ export function createInitialDemoState(teacherId = DEMO_TEACHER_ID): InternalDem
         submissionId: sub1,
         studentId: st1,
         examId,
+        classId,
+        weekKey: '2026-12-W4',
         draftText:
           '어머니 안녕하세요. 김서연 학생 12월 4주차 미적분 테스트 결과 안내드립니다.\n\n이번 시험 87.5점(8문항 중 7문항 정답)으로 전반적인 풀이 정리가 매우 안정적이었습니다. 6번 합성함수 미분에서 겉미분은 정확히 풀었으나 마지막 속미분 계수 2를 아쉽게 놓쳤습니다.\n\n다음 수업까지 미적분 워크북 p.64~71(오답 재풀이 포함) 점검 부탁드립니다. 차분하게 잘 따라오고 있어 다음 주에도 좋은 흐름 기대됩니다.',
         sentConfirmed: true,
@@ -475,6 +485,8 @@ export function createInitialDemoState(teacherId = DEMO_TEACHER_ID): InternalDem
         submissionId: sub2,
         studentId: st2,
         examId,
+        classId,
+        weekKey: '2026-12-W4',
         draftText:
           '어머니 안녕하세요. 이도윤 학생 12월 4주차 미적분 테스트 결과 전달드립니다.\n\n이번 시험 75점입니다. 개념 이해는 탄탄한데 4번 삼각함수 부호 판정과 6번 속미분 곱셈에서 암산 실수가 겹쳐 아쉽게 감점되었습니다. 풀이 과정을 한 줄씩 적는 습관만 잡으면 바로 90점대 진입 가능합니다.\n\n다음 수업 과제는 미적분 워크북 p.64~71입니다. 집에서도 검산 습관 한 번씩 격려 부탁드립니다.',
         sentConfirmed: false,
@@ -486,6 +498,8 @@ export function createInitialDemoState(teacherId = DEMO_TEACHER_ID): InternalDem
         submissionId: sub3,
         studentId: st3,
         examId,
+        classId,
+        weekKey: '2026-12-W4',
         draftText:
           '어머니 안녕하세요. 박지후 학생 12월 4주차 미적분 테스트 결과 안내드립니다.\n\n이번 시험 60점입니다. 4번 삼각함수 덧셈정리 부호 혼동과 6번 합성함수 미분 전개에서 어려움이 있었고, 8번은 답안 표기 확인 후 개별 피드백 예정입니다. 수업 후 4·6번 유형은 다시 짚고 넘어갔습니다.\n\n다음 수업까지 미적분 워크북 p.64~71 중 기본 유형 위주로 복습할 수 있게 챙겨주세요. 끝까지 포기하지 않고 집중하는 태도가 좋아지고 있습니다.',
         sentConfirmed: false,
@@ -497,6 +511,8 @@ export function createInitialDemoState(teacherId = DEMO_TEACHER_ID): InternalDem
         submissionId: sub4,
         studentId: st4,
         examId,
+        classId,
+        weekKey: '2026-12-W4',
         draftText:
           '어머니 안녕하세요. 최하은 학생 12월 4주차 미적분 테스트 결과 안내드립니다.\n\n이번 시험 100점(8문항 전원 정답)으로 최고난도 8번 변곡점 판정까지 깔끔하게 해결했습니다. 평소 숙제를 성실히 해온 효과가 그대로 나타나고 있습니다.\n\n다음 수업 과제는 미적분 워크북 p.64~71입니다. 지금의 좋은 리듬 잘 유지할 수 있도록 많은 칭찬 부탁드립니다.',
         sentConfirmed: true,
@@ -508,12 +524,29 @@ export function createInitialDemoState(teacherId = DEMO_TEACHER_ID): InternalDem
         submissionId: sub5,
         studentId: st5,
         examId,
+        classId,
+        weekKey: '2026-12-W4',
         draftText:
           '어머니 안녕하세요. 정우진 학생 12월 4주차 미적분 테스트 결과 안내드립니다.\n\n이번 시험 57.5점입니다. 보충 직후 첫 시험이라 4번 덧셈정리와 7번 매개변수 미분 공식 적용에서 약간의 혼동이 있었고, 8번은 시간이 부족해 비워두었습니다. 기본 문항(1~3, 5번)은 정확히 맞춰내며 감을 회복하고 있습니다.\n\n다음 수업까지 미적분 워크북 p.64~71 오답 문항 중심으로 복습 부탁드립니다. 자신감이 붙고 있으니 따뜻하게 응원해 주세요.',
         sentConfirmed: false,
         sentConfirmedAt: null,
         updatedAt: nowIso,
       },
+    ],
+    weekLessonNotes: [],
+    weeklyMemos: [
+      { id: '88888888-0001-4000-8000-000000000004', studentId: st1, weekKey: '2026-12-W4', weekLabel: '2026년 12월 4주차', memo1: '서술형 풀이 정리가 꼼꼼함. 시간 배분만 조금 더 연습 필요', updatedAt: nowIso },
+      { id: '88888888-0002-4000-8000-000000000004', studentId: st2, weekKey: '2026-12-W4', weekLabel: '2026년 12월 4주차', memo1: '개념 이해 속도가 빠르나 암산 실수가 잦은 편', updatedAt: nowIso },
+      { id: '88888888-0003-4000-8000-000000000004', studentId: st3, weekKey: '2026-12-W4', weekLabel: '2026년 12월 4주차', memo1: '삼각함수·합성함수 단원 집중 보강 진행 중', updatedAt: nowIso },
+      { id: '88888888-0004-4000-8000-000000000004', studentId: st4, weekKey: '2026-12-W4', weekLabel: '2026년 12월 4주차', memo1: '숙제 성실도 최상. 고난도 킬러 문항 도전 단계', updatedAt: nowIso },
+      { id: '88888888-0005-4000-8000-000000000004', studentId: st5, weekKey: '2026-12-W4', weekLabel: '2026년 12월 4주차', memo1: '최근 결석 이후 진도 보충 완료, 자신감 회복 중', updatedAt: nowIso },
+    ],
+    weeklyPrivateMemos: [
+      { studentId: st1, weekKey: '2026-12-W4', weekLabel: '2026년 12월 4주차', memo2: '어머니가 점수 민감하신 편. 등급 언급보다는 구체적 보완 포인트 위주로 안내할 것.', updatedAt: nowIso },
+      { studentId: st2, weekKey: '2026-12-W4', weekLabel: '2026년 12월 4주차', memo2: '수업 중 졸음 잦음(전날 늦게 자는 듯). 학부모 통화 시 부드럽게 수면 패턴 확인 요청 예정.', updatedAt: nowIso },
+      { studentId: st3, weekKey: '2026-12-W4', weekLabel: '2026년 12월 4주차', memo2: '내신 3등급 → 2등급 목표. 겨울방학 특강 전환 상담 대상.', updatedAt: nowIso },
+      { studentId: st4, weekKey: '2026-12-W4', weekLabel: '2026년 12월 4주차', memo2: '모의고사 대비 심화반 승급 후보. 1월 초 학부모 개인 면담 잡기.', updatedAt: nowIso },
+      { studentId: st5, weekKey: '2026-12-W4', weekLabel: '2026년 12월 4주차', memo2: '타 학원 시간표 겹침 이슈 있음. 목요일 보강 일정 유연하게 배려 필요.', updatedAt: nowIso },
     ],
     scoreHistory: [
       // 12월 1주차

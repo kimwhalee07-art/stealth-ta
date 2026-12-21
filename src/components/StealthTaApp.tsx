@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { AuthGate } from './AuthGate';
 import { SettingsModal } from './SettingsModal';
-import { ExamSmsStep, TabExamSms } from './TabExamSms';
+import { ExamSmsSection, TabExamSms } from './TabExamSms';
 import { TabHome } from './TabHome';
 import { TabInsights } from './TabInsights';
 import { TabStudents } from './TabStudents';
@@ -40,7 +40,7 @@ export function StealthTaApp() {
   const [selectedClassId, setSelectedClassId] = useState<string>('');
   const [selectedWeekKey, setSelectedWeekKey] = useState<string>(CURRENT_WEEK_KEY);
   const [selectedExamId, setSelectedExamId] = useState<string>('');
-  const [examStep, setExamStep] = useState<ExamSmsStep>(1);
+  const [examSection, setExamSection] = useState<ExamSmsSection>('sms');
   const [filterUnsent, setFilterUnsent] = useState(false);
   const [filterWarnings, setFilterWarnings] = useState(false);
   const [focusedStudentId, setFocusedStudentId] = useState<string | undefined>(undefined);
@@ -146,36 +146,20 @@ export function StealthTaApp() {
     : [];
   const weekExams = classExams.filter((e) => e.weekKey === selectedWeekKey);
   const activeExam = weekExams.find((e) => e.id === selectedExamId) || weekExams[0] || null;
+  const activeWeekNotes = activeClass
+    ? (workspace?.weekLessonNotes || []).find(
+        (w) => w.classId === activeClass.id && w.weekKey === selectedWeekKey
+      ) || null
+    : null;
 
   function handleSelectWeek(nextWeekKey: string) {
     if (!workspace) return;
-    const { examId, weekExams: nextExams } = applySelection(
-      workspace,
-      classRef.current,
-      nextWeekKey,
-      undefined
-    );
-    void examId;
-    setExamStep((prev) => {
-      if (nextExams.length === 0) return 1;
-      if (prev === 1) return 3;
-      return prev;
-    });
+    applySelection(workspace, classRef.current, nextWeekKey, undefined);
   }
 
   function handleSelectClass(nextClassId: string) {
     if (!workspace) return;
-    const { weekExams: nextExams } = applySelection(
-      workspace,
-      nextClassId,
-      weekRef.current,
-      undefined
-    );
-    setExamStep((prev) => {
-      if (nextExams.length === 0) return 1;
-      if (prev === 1) return 3;
-      return prev;
-    });
+    applySelection(workspace, nextClassId, weekRef.current, undefined);
   }
 
   function openTab(tab: TabKey) {
@@ -183,7 +167,6 @@ export function StealthTaApp() {
     if (tab === 'exam') {
       setFilterUnsent(false);
       setFilterWarnings(false);
-      setExamStep(weekExams.length > 0 ? 3 : 1);
     }
   }
 
@@ -351,19 +334,19 @@ export function StealthTaApp() {
             onGoUnsentSms={() => {
               setFilterUnsent(true);
               setFilterWarnings(false);
-              setExamStep(3);
+              setExamSection('sms');
               setActiveTab('exam');
             }}
             onGoWarnings={() => {
               setFilterWarnings(true);
               setFilterUnsent(false);
-              setExamStep(2);
+              setExamSection('analysis');
               setActiveTab('exam');
             }}
             onGoNewExam={() => {
               setFilterUnsent(false);
               setFilterWarnings(false);
-              setExamStep(1);
+              setExamSection('exam');
               setActiveTab('exam');
             }}
             onGoExam={() => openTab('exam')}
@@ -377,9 +360,11 @@ export function StealthTaApp() {
             exams={weekExams}
             submissions={workspace.submissions}
             messages={workspace.messages}
+            weekNotes={activeWeekNotes}
+            weeklyMemos={workspace.weeklyMemos || []}
             settings={workspace.settings}
             selectedExamId={activeExam?.id || ''}
-            step={examStep}
+            section={examSection}
             selectedWeekKey={selectedWeekKey}
             selectedWeekLabel={selectedWeekLabel}
             defaultExamDate={getDateInWeek(selectedWeekKey)}
@@ -389,7 +374,9 @@ export function StealthTaApp() {
               examRef.current = id;
               setSelectedExamId(id);
             }}
-            onStepChange={setExamStep}
+            onSectionChange={(next) => {
+              setExamSection(next);
+            }}
             onSelectWeek={handleSelectWeek}
             onClearFilters={() => {
               setFilterUnsent(false);
@@ -410,7 +397,11 @@ export function StealthTaApp() {
             submissions={workspace.submissions}
             messages={workspace.messages}
             scoreHistory={workspace.scoreHistory}
+            selectedWeekKey={selectedWeekKey}
+            selectedWeekLabel={selectedWeekLabel}
+            weeklyMemos={workspace.weeklyMemos || []}
             initialStudentId={focusedStudentId}
+            onSelectWeek={handleSelectWeek}
             onRefresh={loadWorkspace}
             onToast={showToast}
           />
@@ -433,7 +424,7 @@ export function StealthTaApp() {
               setActiveTab('students');
             }}
             onGoNewExam={() => {
-              setExamStep(1);
+              setExamSection('exam');
               setActiveTab('exam');
             }}
           />
@@ -453,6 +444,7 @@ export function StealthTaApp() {
         {tabs.map((t) => (
           <button
             key={t.key}
+            id={`mobile-nav-${t.key}`}
             type="button"
             className={`mobile-nav-btn ${activeTab === t.key ? 'active' : ''}`}
             onClick={() => openTab(t.key)}

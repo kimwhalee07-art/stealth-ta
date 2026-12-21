@@ -64,9 +64,24 @@ export function TabHome({
     const warnings = weekSubs.filter(
       (s) => (!s.frontNameVerified || s.handwritingWarning) && !s.warningResolved
     ).length;
-    const unsent = weekSubs.filter((sub) => {
-      const msg = messages.find((m) => m.submissionId === sub.id);
-      return !msg?.sentConfirmed;
+    // 문자 미발송: 시험 유무와 무관하게 이번 주차·선택 반 학생 전체 기준
+    const clsStudents = activeClass ? students.filter((s) => s.classId === activeClass.id) : [];
+    const unsent = clsStudents.filter((st) => {
+      const sub = weekSubs.find((s) => s.studentId === st.id);
+      const bySub = sub ? messages.find((m) => m.submissionId === sub.id) : undefined;
+      if (bySub) return !bySub.sentConfirmed;
+      const general = messages.find(
+        (m) =>
+          !m.submissionId &&
+          m.studentId === st.id &&
+          m.classId === activeClass?.id &&
+          m.weekKey === selectedWeekKey
+      );
+      if (general) return !general.sentConfirmed;
+      const legacy = messages.find(
+        (m) => m.studentId === st.id && weekExams.some((e) => e.id === m.examId)
+      );
+      return !legacy?.sentConfirmed;
     }).length;
     const scored = weekSubs.filter((s) => typeof s.score === 'number');
     const avg =
@@ -74,7 +89,7 @@ export function TabHome({
         ? Math.round((scored.reduce((a, b) => a + (b.score || 0), 0) / scored.length) * 10) / 10
         : null;
     return { warnings, unsent, avg };
-  }, [exams, submissions, messages, selectedWeekKey]);
+  }, [exams, submissions, messages, selectedWeekKey, students, activeClass]);
 
   const activeStudentCount = activeClass
     ? students.filter((s) => s.classId === activeClass.id).length
@@ -273,6 +288,8 @@ export function TabHome({
               const clsExams = exams.filter((e) => e.classId === cls.id);
               const latestExam =
                 clsExams.find((e) => e.weekKey === selectedWeekKey) || clsExams[0];
+              const weekExamsForClass = clsExams.filter((e) => e.weekKey === selectedWeekKey);
+              const weekExamIds = new Set(weekExamsForClass.map((e) => e.id));
               const latestSubs = latestExam
                 ? submissions.filter((s) => s.examId === latestExam.id)
                 : [];
@@ -281,9 +298,25 @@ export function TabHome({
                 scored.length > 0
                   ? (scored.reduce((a, b) => a + (b.score || 0), 0) / scored.length).toFixed(1)
                   : '-';
-              const clsUnsent = latestExam
-                ? latestSubs.filter((sub) => !messages.find((m) => m.submissionId === sub.id)?.sentConfirmed).length
-                : 0;
+              const clsUnsent = clsStudents.filter((st) => {
+                const sub = submissions.find(
+                  (s) => s.studentId === st.id && weekExamIds.has(s.examId)
+                );
+                const bySub = sub ? messages.find((m) => m.submissionId === sub.id) : undefined;
+                if (bySub) return !bySub.sentConfirmed;
+                const general = messages.find(
+                  (m) =>
+                    !m.submissionId &&
+                    m.studentId === st.id &&
+                    m.classId === cls.id &&
+                    m.weekKey === selectedWeekKey
+                );
+                if (general) return !general.sentConfirmed;
+                const legacy = messages.find(
+                  (m) => m.studentId === st.id && weekExamIds.has(m.examId || '')
+                );
+                return !legacy?.sentConfirmed;
+              }).length;
               const isSelected = cls.id === (activeClass?.id || '');
 
               return (
@@ -358,7 +391,7 @@ export function TabHome({
                         onGoExam();
                       }}
                     >
-                      시험·문자 열기 <ArrowRight size={13} />
+                      시험·분석·문자 열기 <ArrowRight size={13} />
                     </button>
                   </div>
                 </div>

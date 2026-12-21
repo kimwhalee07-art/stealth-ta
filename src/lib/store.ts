@@ -23,6 +23,9 @@ import {
   SubjectPreset,
   SubmissionPage,
   TeacherSettings,
+  WeekLessonNotes,
+  WeeklyMemo,
+  WeeklyPrivateMemoRecord,
   WorkspaceSnapshot,
 } from './types';
 
@@ -66,6 +69,9 @@ function createEmptyWorkspace(teacherId: string): InternalDemoStoreState {
     exams: [],
     submissions: [],
     messages: [],
+    weekLessonNotes: [],
+    weeklyMemos: [],
+    weeklyPrivateMemos: [],
     scoreHistory: [],
   };
 }
@@ -372,6 +378,8 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
       pagesRes,
       analysesRes,
       messagesRes,
+      weekNotesRes,
+      weeklyMemosRes,
       historyRes,
     ] = await Promise.all([
       sb.from('teacher_settings').select('*').eq('teacher_id', teacherId).maybeSingle(),
@@ -383,6 +391,8 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
       sb.from('submission_pages').select('*').eq('teacher_id', teacherId).order('page_number', { ascending: true }),
       sb.from('question_analyses').select('*').eq('teacher_id', teacherId).order('question_number', { ascending: true }),
       sb.from('parent_messages').select('*').eq('teacher_id', teacherId),
+      sb.from('week_lesson_notes').select('*').eq('teacher_id', teacherId),
+      sb.from('weekly_memos').select('*').eq('teacher_id', teacherId),
       sb.from('weekly_score_history').select('*').eq('teacher_id', teacherId).order('recorded_at', { ascending: true }),
     ]);
 
@@ -495,13 +505,35 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
 
     const messages: ParentMessage[] = (messagesRes.data || []).map((m) => ({
       id: m.id,
-      submissionId: m.submission_id,
+      submissionId: m.submission_id ?? null,
       studentId: m.student_id,
-      examId: m.exam_id,
+      examId: m.exam_id ?? null,
+      classId: m.class_id ?? null,
+      weekKey: m.week_key || '',
       draftText: m.draft_text,
       sentConfirmed: m.sent_confirmed,
       sentConfirmedAt: m.sent_confirmed_at,
       updatedAt: m.updated_at,
+    }));
+
+    const weeklyMemos: WeeklyMemo[] = (weeklyMemosRes.data || []).map((w) => ({
+      id: w.id,
+      studentId: w.student_id,
+      weekKey: w.week_key,
+      weekLabel: w.week_label || '',
+      memo1: w.memo1 || '',
+      updatedAt: w.updated_at,
+    }));
+    // 주의: weekly_private_memos(메모2)는 이 스냅샷에 절대 포함하지 않음 (전용 API로만 접근)
+    const weekLessonNotes: WeekLessonNotes[] = (weekNotesRes.data || []).map((w) => ({
+      id: w.id,
+      classId: w.class_id,
+      weekKey: w.week_key,
+      weekLabel: w.week_label || '',
+      lessonProgress: w.lesson_progress || '',
+      lessonHomework: w.lesson_homework || '',
+      lessonNotes: w.lesson_notes || '',
+      updatedAt: w.updated_at,
     }));
 
     const scoreHistory = (historyRes.data || []).map((h) => ({
@@ -516,7 +548,7 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
       recordedAt: h.recorded_at,
     }));
 
-    return { runtime, settings, classes, students, exams, submissions, messages, scoreHistory };
+    return { runtime, settings, classes, students, exams, submissions, messages, weekLessonNotes, weeklyMemos, scoreHistory };
   }
 
   const ws = getFallbackWorkspace(teacherId);
@@ -529,6 +561,8 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
     exams: ws.exams,
     submissions: ws.submissions,
     messages: ws.messages,
+    weekLessonNotes: ws.weekLessonNotes || [],
+    weeklyMemos: ws.weeklyMemos || [],
     scoreHistory: ws.scoreHistory,
   };
 }
@@ -842,6 +876,195 @@ export async function saveStudentPrivateMemo(
 }
 
 // ============================================================================
+// 주차별 학생 메모 (메모1 공개·문자 반영 / 메모2 강사 비공개 물리 분리)
+// ============================================================================
+
+export async function upsertWeeklyMemo(
+  teacherId: string,
+  input: { studentId: string; weekKey: string; weekLabel?: string; memo1: string }
+): Promise<WeeklyMemo | null> {
+  const nowIso = new Date().toISOString();
+  const sb = getSupabaseAdmin();
+
+  if (sb) {
+    const { data: existing } = await sb
+      .from('weekly_memos')
+      .select('*')
+      .eq('teacher_id', teacherId)
+      .eq('student_id', input.studentId)
+      .eq('week_key', input.weekKey)
+      .maybeSingle();
+
+    const record = {
+      id: existing?.id || crypto.randomUUID(),
+      teacher_id: teacherId,
+      student_id: input.studentId,
+      week_key: input.weekKey,
+      week_label: input.weekLabel ?? existing?.week_label ?? '',
+      memo1: input.memo1,
+      updated_at: nowIso,
+    };
+
+    if (existing) {
+      const { error } = await sb
+        .from('weekly_memos')
+        .update({ week_label: record.week_label, memo1: record.memo1, updated_at: nowIso })
+        .eq('id', existing.id)
+        .eq('teacher_id', teacherId);
+      if (error) {
+        console.error('[store] weekly memo update failed:', error.message);
+        return null;
+      }
+    } else {
+      const { error } = await sb.from('weekly_memos').insert(record);
+      if (error) {
+        console.error('[store] weekly memo insert failed:', error.message);
+        return null;
+      }
+    }
+
+    return {
+      id: record.id,
+      studentId: record.student_id,
+      weekKey: record.week_key,
+      weekLabel: record.week_label,
+      memo1: record.memo1,
+      updatedAt: record.updated_at,
+    };
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  if (!ws.weeklyMemos) ws.weeklyMemos = [];
+  let target = ws.weeklyMemos.find((m) => m.studentId === input.studentId && m.weekKey === input.weekKey);
+  if (!target) {
+    target = {
+      id: crypto.randomUUID(),
+      studentId: input.studentId,
+      weekKey: input.weekKey,
+      weekLabel: input.weekLabel || '',
+      memo1: '',
+      updatedAt: nowIso,
+    };
+    ws.weeklyMemos.push(target);
+  }
+  if (input.weekLabel !== undefined) target.weekLabel = input.weekLabel;
+  target.memo1 = input.memo1;
+  target.updatedAt = nowIso;
+  persistFallbackDb();
+  return target;
+}
+
+/** 주차별 메모2(비공개) 단건 조회 */
+export async function getWeeklyPrivateMemo(
+  teacherId: string,
+  studentId: string,
+  weekKey: string
+): Promise<{ memo2: string; updatedAt: string | null }> {
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data } = await sb
+      .from('weekly_private_memos')
+      .select('memo2, updated_at')
+      .eq('teacher_id', teacherId)
+      .eq('student_id', studentId)
+      .eq('week_key', weekKey)
+      .maybeSingle();
+    return { memo2: data?.memo2 || '', updatedAt: data?.updated_at ?? null };
+  }
+  const ws = getFallbackWorkspace(teacherId);
+  const found = (ws.weeklyPrivateMemos || []).find(
+    (m) => m.studentId === studentId && m.weekKey === weekKey
+  );
+  return { memo2: found?.memo2 || '', updatedAt: found?.updatedAt ?? null };
+}
+
+/** 주차별 메모2(비공개) 전체 주차 목록 (통합 메모 보기 전용) */
+export async function getAllWeeklyPrivateMemos(
+  teacherId: string,
+  studentId: string
+): Promise<WeeklyPrivateMemoRecord[]> {
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data } = await sb
+      .from('weekly_private_memos')
+      .select('student_id, week_key, week_label, memo2, updated_at')
+      .eq('teacher_id', teacherId)
+      .eq('student_id', studentId);
+    return (data || []).map((m) => ({
+      studentId: m.student_id,
+      weekKey: m.week_key,
+      weekLabel: m.week_label || '',
+      memo2: m.memo2 || '',
+      updatedAt: m.updated_at,
+    }));
+  }
+  const ws = getFallbackWorkspace(teacherId);
+  return (ws.weeklyPrivateMemos || []).filter((m) => m.studentId === studentId);
+}
+
+/** 주차별 메모2(비공개) 저장 — 전용 API에서만 호출 */
+export async function saveWeeklyPrivateMemo(
+  teacherId: string,
+  input: { studentId: string; weekKey: string; weekLabel?: string; memo2: string }
+): Promise<{ memo2: string; updatedAt: string }> {
+  const nowIso = new Date().toISOString();
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data: existing } = await sb
+      .from('weekly_private_memos')
+      .select('id, week_label')
+      .eq('teacher_id', teacherId)
+      .eq('student_id', input.studentId)
+      .eq('week_key', input.weekKey)
+      .maybeSingle();
+
+    if (existing) {
+      await sb
+        .from('weekly_private_memos')
+        .update({
+          week_label: input.weekLabel ?? existing.week_label ?? '',
+          memo2: input.memo2,
+          updated_at: nowIso,
+        })
+        .eq('id', existing.id)
+        .eq('teacher_id', teacherId);
+    } else {
+      await sb.from('weekly_private_memos').insert({
+        id: crypto.randomUUID(),
+        teacher_id: teacherId,
+        student_id: input.studentId,
+        week_key: input.weekKey,
+        week_label: input.weekLabel ?? '',
+        memo2: input.memo2,
+        updated_at: nowIso,
+      });
+    }
+    return { memo2: input.memo2, updatedAt: nowIso };
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  if (!ws.weeklyPrivateMemos) ws.weeklyPrivateMemos = [];
+  let target = ws.weeklyPrivateMemos.find(
+    (m) => m.studentId === input.studentId && m.weekKey === input.weekKey
+  );
+  if (!target) {
+    target = {
+      studentId: input.studentId,
+      weekKey: input.weekKey,
+      weekLabel: input.weekLabel || '',
+      memo2: '',
+      updatedAt: nowIso,
+    };
+    ws.weeklyPrivateMemos.push(target);
+  }
+  if (input.weekLabel !== undefined) target.weekLabel = input.weekLabel;
+  target.memo2 = input.memo2;
+  target.updatedAt = nowIso;
+  persistFallbackDb();
+  return { memo2: input.memo2, updatedAt: nowIso };
+}
+
+// ============================================================================
 // Exams & Questions (원본 PDF 보관 금지, 메타데이터만 저장)
 // ============================================================================
 
@@ -988,6 +1211,129 @@ export async function updateExamLessonNotes(
   if (notes.lessonProgress !== undefined) target.lessonProgress = notes.lessonProgress.trim();
   if (notes.lessonHomework !== undefined) target.lessonHomework = notes.lessonHomework.trim();
   if (notes.lessonNotes !== undefined) target.lessonNotes = notes.lessonNotes.trim();
+  persistFallbackDb();
+  return target;
+}
+
+/**
+ * 주차별 수업 전달사항 저장 (시험이 없는 주차에서도 문자 생성에 사용)
+ * - 같은 주차에 시험이 있으면 exams.lesson_* 컬럼에도 함께 반영해 기존 데이터·화면과 어긋나지 않게 유지
+ */
+export async function upsertWeekLessonNotes(
+  teacherId: string,
+  input: {
+    classId: string;
+    weekKey: string;
+    weekLabel?: string;
+    lessonProgress?: string;
+    lessonHomework?: string;
+    lessonNotes?: string;
+  }
+): Promise<WeekLessonNotes | null> {
+  const nowIso = new Date().toISOString();
+  const sb = getSupabaseAdmin();
+
+  if (sb) {
+    const { data: existing } = await sb
+      .from('week_lesson_notes')
+      .select('*')
+      .eq('teacher_id', teacherId)
+      .eq('class_id', input.classId)
+      .eq('week_key', input.weekKey)
+      .maybeSingle();
+
+    const record = {
+      id: existing?.id || crypto.randomUUID(),
+      teacher_id: teacherId,
+      class_id: input.classId,
+      week_key: input.weekKey,
+      week_label: input.weekLabel ?? existing?.week_label ?? '',
+      lesson_progress:
+        input.lessonProgress !== undefined ? input.lessonProgress.trim() : (existing?.lesson_progress ?? ''),
+      lesson_homework:
+        input.lessonHomework !== undefined ? input.lessonHomework.trim() : (existing?.lesson_homework ?? ''),
+      lesson_notes: input.lessonNotes !== undefined ? input.lessonNotes.trim() : (existing?.lesson_notes ?? ''),
+      updated_at: nowIso,
+    };
+
+    if (existing) {
+      const { error } = await sb
+        .from('week_lesson_notes')
+        .update({
+          week_label: record.week_label,
+          lesson_progress: record.lesson_progress,
+          lesson_homework: record.lesson_homework,
+          lesson_notes: record.lesson_notes,
+          updated_at: nowIso,
+        })
+        .eq('id', existing.id)
+        .eq('teacher_id', teacherId);
+      if (error) {
+        console.error('[store] week lesson notes update failed:', error.message);
+        return null;
+      }
+    } else {
+      const { error } = await sb.from('week_lesson_notes').insert(record);
+      if (error) {
+        console.error('[store] week lesson notes insert failed:', error.message);
+        return null;
+      }
+    }
+
+    await sb
+      .from('exams')
+      .update({
+        lesson_progress: record.lesson_progress,
+        lesson_homework: record.lesson_homework,
+        lesson_notes: record.lesson_notes,
+      })
+      .eq('teacher_id', teacherId)
+      .eq('class_id', input.classId)
+      .eq('week_key', input.weekKey);
+
+    return {
+      id: record.id,
+      classId: record.class_id,
+      weekKey: record.week_key,
+      weekLabel: record.week_label,
+      lessonProgress: record.lesson_progress,
+      lessonHomework: record.lesson_homework,
+      lessonNotes: record.lesson_notes,
+      updatedAt: record.updated_at,
+    };
+  }
+
+  const ws = getFallbackWorkspace(teacherId);
+  if (!ws.weekLessonNotes) ws.weekLessonNotes = [];
+  let target = ws.weekLessonNotes.find(
+    (w) => w.classId === input.classId && w.weekKey === input.weekKey
+  );
+  if (!target) {
+    target = {
+      id: crypto.randomUUID(),
+      classId: input.classId,
+      weekKey: input.weekKey,
+      weekLabel: input.weekLabel || '',
+      lessonProgress: '',
+      lessonHomework: '',
+      lessonNotes: '',
+      updatedAt: nowIso,
+    };
+    ws.weekLessonNotes.push(target);
+  }
+  if (input.weekLabel !== undefined) target.weekLabel = input.weekLabel;
+  if (input.lessonProgress !== undefined) target.lessonProgress = input.lessonProgress.trim();
+  if (input.lessonHomework !== undefined) target.lessonHomework = input.lessonHomework.trim();
+  if (input.lessonNotes !== undefined) target.lessonNotes = input.lessonNotes.trim();
+  target.updatedAt = nowIso;
+
+  for (const exam of ws.exams) {
+    if (exam.classId === input.classId && exam.weekKey === input.weekKey) {
+      exam.lessonProgress = target.lessonProgress;
+      exam.lessonHomework = target.lessonHomework;
+      exam.lessonNotes = target.lessonNotes;
+    }
+  }
   persistFallbackDb();
   return target;
 }
@@ -1213,6 +1559,40 @@ export async function getSignedPageUrl(
   return null;
 }
 
+/**
+ * 서버 내부용: 보관 중인 시험지 페이지 이미지를 base64 data URL로 읽어옵니다 (최대 3장).
+ * 풀이 원인 분석 시 강사가 올린 답안지 사진을 AI에 전달하기 위해 사용합니다.
+ */
+export async function getPageImagesBase64(
+  teacherId: string,
+  pages: SubmissionPage[]
+): Promise<string[]> {
+  const out: string[] = [];
+  const targets = pages.slice(0, 3);
+  if (targets.length === 0) return out;
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    for (const page of targets) {
+      if (!page.storagePath) continue;
+      if (!page.storagePath.startsWith(`${teacherId}/`)) continue;
+      try {
+        const { data, error } = await sb.storage.from('exam-sheets').download(page.storagePath);
+        if (error || !data) continue;
+        const buf = Buffer.from(await data.arrayBuffer());
+        if (buf.length === 0) continue;
+        out.push(`data:image/jpeg;base64,${buf.toString('base64')}`);
+      } catch {
+        // 다음 페이지 시도
+      }
+    }
+    return out;
+  }
+  for (const page of targets) {
+    if (page.fallbackDataUrl) out.push(page.fallbackDataUrl);
+  }
+  return out;
+}
+
 export async function deleteSubmissionPage(teacherId: string, pageId: string): Promise<boolean> {
   const sb = getSupabaseAdmin();
   if (sb) {
@@ -1242,64 +1622,118 @@ export async function deleteSubmissionPage(teacherId: string, pageId: string): P
 export async function upsertParentMessage(
   teacherId: string,
   input: {
-    submissionId: string;
+    submissionId?: string | null;
     studentId: string;
-    examId: string;
+    examId?: string | null;
+    classId?: string | null;
+    weekKey?: string;
     draftText?: string;
     sentConfirmed?: boolean;
   }
 ): Promise<ParentMessage> {
   const nowIso = new Date().toISOString();
+  const submissionId = input.submissionId || null;
+  const examId = input.examId || null;
+  let classId = input.classId || null;
+  let weekKey = input.weekKey || '';
   const sb = getSupabaseAdmin();
 
   if (sb) {
-    const { data: existing } = await sb
-      .from('parent_messages')
-      .select('*')
-      .eq('teacher_id', teacherId)
-      .eq('submission_id', input.submissionId)
-      .maybeSingle();
+    // 시험 문자면 시험에서 반·주차를 보강 (호출부가 classId/weekKey를 생략해도 안전)
+    if ((!classId || !weekKey) && examId) {
+      const { data: examRow } = await sb
+        .from('exams')
+        .select('class_id, week_key')
+        .eq('id', examId)
+        .eq('teacher_id', teacherId)
+        .maybeSingle();
+      if (examRow) {
+        classId = classId || examRow.class_id;
+        weekKey = weekKey || examRow.week_key;
+      }
+    }
 
-    const id = existing?.id || crypto.randomUUID();
-    const sentConfirmed = input.sentConfirmed !== undefined ? input.sentConfirmed : (existing?.sent_confirmed ?? false);
+    let existing: Record<string, unknown> | null = null;
+    if (submissionId) {
+      const { data } = await sb
+        .from('parent_messages')
+        .select('*')
+        .eq('teacher_id', teacherId)
+        .eq('submission_id', submissionId)
+        .maybeSingle();
+      existing = data;
+    } else {
+      let query = sb
+        .from('parent_messages')
+        .select('*')
+        .eq('teacher_id', teacherId)
+        .eq('student_id', input.studentId)
+        .is('submission_id', null);
+      if (classId) query = query.eq('class_id', classId);
+      if (weekKey) query = query.eq('week_key', weekKey);
+      const { data } = await query.maybeSingle();
+      existing = data;
+    }
+
+    const id = (existing?.id as string) || crypto.randomUUID();
+    const sentConfirmed =
+      input.sentConfirmed !== undefined ? input.sentConfirmed : Boolean(existing?.sent_confirmed ?? false);
     const sentConfirmedAt =
       input.sentConfirmed === true
         ? nowIso
         : input.sentConfirmed === false
           ? null
-          : (existing?.sent_confirmed_at ?? null);
+          : ((existing?.sent_confirmed_at as string | null) ?? null);
 
     const record = {
       id,
       teacher_id: teacherId,
-      submission_id: input.submissionId,
+      submission_id: submissionId,
       student_id: input.studentId,
-      exam_id: input.examId,
-      draft_text: input.draftText !== undefined ? input.draftText : (existing?.draft_text ?? ''),
+      exam_id: examId,
+      class_id: classId,
+      week_key: weekKey,
+      draft_text: input.draftText !== undefined ? input.draftText : ((existing?.draft_text as string) ?? ''),
       sent_confirmed: sentConfirmed,
       sent_confirmed_at: sentConfirmedAt,
       updated_at: nowIso,
     };
 
     if (existing) {
+      const patch: Record<string, unknown> = {
+        draft_text: record.draft_text,
+        sent_confirmed: record.sent_confirmed,
+        sent_confirmed_at: record.sent_confirmed_at,
+        updated_at: record.updated_at,
+      };
+      if (classId) patch.class_id = classId;
+      if (weekKey) patch.week_key = weekKey;
+      if (examId) patch.exam_id = examId;
+      await sb.from('parent_messages').update(patch).eq('id', existing.id).eq('teacher_id', teacherId);
+    } else {
+      const { error } = await sb.from('parent_messages').insert(record);
+      if (error) console.error('[store] parent message insert failed:', error.message);
+    }
+
+    // 시험 결과와 연결된 문자가 생기면 같은 주차의 '시험 없는 문자' 중복 행은 정리
+    if (submissionId && classId && weekKey) {
       await sb
         .from('parent_messages')
-        .update({
-          draft_text: record.draft_text,
-          sent_confirmed: record.sent_confirmed,
-          sent_confirmed_at: record.sent_confirmed_at,
-          updated_at: record.updated_at,
-        })
-        .eq('id', existing.id)
-        .eq('teacher_id', teacherId);
-    } else {
-      await sb.from('parent_messages').insert(record);
+        .delete()
+        .eq('teacher_id', teacherId)
+        .eq('student_id', input.studentId)
+        .eq('class_id', classId)
+        .eq('week_key', weekKey)
+        .is('submission_id', null);
     }
+
     return {
       id: record.id,
       submissionId: record.submission_id,
       studentId: record.student_id,
       examId: record.exam_id,
+      classId: record.class_id,
+      weekKey: record.week_key,
       draftText: record.draft_text,
       sentConfirmed: record.sent_confirmed,
       sentConfirmedAt: record.sent_confirmed_at,
@@ -1308,13 +1742,34 @@ export async function upsertParentMessage(
   }
 
   const ws = getFallbackWorkspace(teacherId);
-  let msg = ws.messages.find((m) => m.submissionId === input.submissionId);
+  let msg = submissionId
+    ? ws.messages.find((m) => m.submissionId === submissionId)
+    : ws.messages.find(
+        (m) =>
+          !m.submissionId &&
+          m.studentId === input.studentId &&
+          (!classId || m.classId === classId) &&
+          (!weekKey || m.weekKey === weekKey)
+      );
+  if (submissionId && classId && weekKey) {
+    ws.messages = ws.messages.filter(
+      (m) =>
+        !(
+          !m.submissionId &&
+          m.studentId === input.studentId &&
+          m.classId === classId &&
+          m.weekKey === weekKey
+        )
+    );
+  }
   if (!msg) {
     msg = {
       id: crypto.randomUUID(),
-      submissionId: input.submissionId,
+      submissionId,
       studentId: input.studentId,
-      examId: input.examId,
+      examId,
+      classId,
+      weekKey,
       draftText: input.draftText ?? '',
       sentConfirmed: input.sentConfirmed ?? false,
       sentConfirmedAt: input.sentConfirmed ? nowIso : null,
@@ -1327,6 +1782,9 @@ export async function upsertParentMessage(
       msg.sentConfirmed = input.sentConfirmed;
       msg.sentConfirmedAt = input.sentConfirmed ? nowIso : null;
     }
+    if (classId) msg.classId = classId;
+    if (weekKey) msg.weekKey = weekKey;
+    if (examId) msg.examId = examId;
     msg.updatedAt = nowIso;
   }
   persistFallbackDb();

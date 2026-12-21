@@ -9,6 +9,9 @@ import {
   Copy,
   FileText,
   FileUp,
+  Info,
+  Link2,
+  Pencil,
   Plus,
   RefreshCw,
   Save,
@@ -25,12 +28,15 @@ import {
   ExamQuestion,
   ExamSubmission,
   ParentMessage,
+  QuestionAnalysis,
   QuestionDifficulty,
   Student,
   TeacherSettings,
+  WeekLessonNotes,
+  WeeklyMemo,
 } from '@/lib/types';
 
-export type ExamSmsStep = 1 | 2 | 3;
+export type ExamSmsSection = 'exam' | 'analysis' | 'sms';
 
 interface TabExamSmsProps {
   activeClass: ClassRoom | null;
@@ -38,29 +44,34 @@ interface TabExamSmsProps {
   exams: Exam[];
   submissions: ExamSubmission[];
   messages: ParentMessage[];
+  weekNotes: WeekLessonNotes | null;
+  weeklyMemos: WeeklyMemo[];
   settings: TeacherSettings;
   selectedExamId: string;
-  step: ExamSmsStep;
+  section: ExamSmsSection;
   selectedWeekKey: string;
   selectedWeekLabel: string;
   defaultExamDate: string;
   filterOnlyUnsent: boolean;
   filterOnlyWarnings: boolean;
   onSelectExam: (examId: string) => void;
-  onStepChange: (step: ExamSmsStep) => void;
+  onSectionChange: (section: ExamSmsSection) => void;
   onSelectWeek: (weekKey: string) => void;
   onClearFilters: () => void;
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
 }
 
-const STEP_ITEMS: Array<{ step: ExamSmsStep; label: string }> = [
-  { step: 1, label: '1. 시험 등록' },
-  { step: 2, label: '2. 시험지 올리기' },
-  { step: 3, label: '3. 분석 · 문자' },
+const SECTION_ITEMS: Array<{ section: ExamSmsSection; label: string }> = [
+  { section: 'exam', label: '시험' },
+  { section: 'analysis', label: '분석' },
+  { section: 'sms', label: '문자' },
 ];
 
+const ERROR_TYPE_OPTIONS: ErrorHabitType[] = ['계산 실수', '개념 부족', '백지', '판독 보류', '정답'];
+
 function AutoGrowTextarea(props: {
+  id?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -75,6 +86,7 @@ function AutoGrowTextarea(props: {
   return (
     <textarea
       ref={ref}
+      id={props.id}
       className="textarea"
       rows={4}
       style={{ minHeight: 120, resize: 'none', overflow: 'hidden' }}
@@ -100,6 +112,30 @@ function habitPillClass(errorType: ErrorHabitType): string {
   }
 }
 
+/** 오답 문항의 단원명을 모아 취약 단원(문항 수 많은 순)을 계산 */
+function getWeakUnits(
+  exam: Exam | null,
+  analyses: QuestionAnalysis[]
+): Array<{ unitName: string; count: number }> {
+  if (!exam) return [];
+  const map = new Map<string, number>();
+  for (const a of analyses) {
+    if (a.isCorrect || a.errorType === '정답') continue;
+    const q = exam.questions.find((qq) => qq.questionNumber === a.questionNumber);
+    const unit = q?.unitName || '기타';
+    map.set(unit, (map.get(unit) || 0) + 1);
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([unitName, count]) => ({ unitName, count }));
+}
+
+function isAnalyzedSubmission(sub: ExamSubmission | undefined): boolean {
+  if (!sub) return false;
+  if (sub.analyses.length > 0) return true;
+  return sub.score !== null && sub.score >= sub.totalScore && sub.pages.length > 0;
+}
+
 export function TabExamSms(props: TabExamSmsProps) {
   const {
     activeClass,
@@ -107,16 +143,17 @@ export function TabExamSms(props: TabExamSmsProps) {
     exams,
     submissions,
     messages,
-    settings,
+    weekNotes,
+    weeklyMemos,
     selectedExamId,
-    step,
+    section,
     selectedWeekKey,
     selectedWeekLabel,
     defaultExamDate,
     filterOnlyUnsent,
     filterOnlyWarnings,
     onSelectExam,
-    onStepChange,
+    onSectionChange,
     onSelectWeek,
     onClearFilters,
     onRefresh,
@@ -124,9 +161,8 @@ export function TabExamSms(props: TabExamSmsProps) {
   } = props;
 
   const activeExam = exams.find((e) => e.id === selectedExamId) || exams[0] || null;
-  const displayStep: ExamSmsStep = activeExam ? step : 1;
 
-  // Step 1
+  // ---------- ① 시험 ----------
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [newExamTitle, setNewExamTitle] = useState('');
   const [newExamDate, setNewExamDate] = useState(defaultExamDate);
@@ -134,14 +170,19 @@ export function TabExamSms(props: TabExamSmsProps) {
   const [editingQuestions, setEditingQuestions] = useState<ExamQuestion[] | null>(null);
   const [savingQuestions, setSavingQuestions] = useState(false);
 
-  // Step 2
+  // ---------- ② 분석 ----------
   const [uploadStudentId, setUploadStudentId] = useState<string>(students[0]?.id || '');
   const [maskTopName, setMaskTopName] = useState(true);
   const [frontNameChecked, setFrontNameChecked] = useState(true);
   const [uploadStatus, setUploadStatus] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [runningAnalysisId, setRunningAnalysisId] = useState<string | null>(null);
+  const [editingAnalyses, setEditingAnalyses] = useState<Record<string, QuestionAnalysis[]>>({});
+  const [savingAnalysisId, setSavingAnalysisId] = useState<string | null>(null);
+  const sheetInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingUploadStudentRef = useRef<string | null>(null);
 
-  // Step 3
+  // ---------- ③ 문자 ----------
   const [runningStudentId, setRunningStudentId] = useState<string | null>(null);
   const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
   const [savingMsgId, setSavingMsgId] = useState<string | null>(null);
@@ -151,30 +192,22 @@ export function TabExamSms(props: TabExamSmsProps) {
   const lessonTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lessonSavingRef = useRef(false);
   const lessonPendingRef = useRef(false);
-  const lessonExamIdRef = useRef<string>('');
+  const lessonScopeRef = useRef('');
+  const classIdRef = useRef(activeClass?.id || '');
+  const weekKeyRef = useRef(selectedWeekKey);
+  const weekLabelRef = useRef(selectedWeekLabel);
+
+  const lessonScopeKey = activeClass ? `${activeClass.id}|${selectedWeekKey}` : '';
 
   useEffect(() => {
     setNewExamDate(defaultExamDate);
   }, [defaultExamDate]);
 
-  // 시험이 바뀌면 입력 상태 초기화
   useEffect(() => {
-    const next = {
-      progress: activeExam?.lessonProgress || '',
-      homework: activeExam?.lessonHomework || '',
-      notes: activeExam?.lessonNotes || '',
-    };
-    lessonRef.current = next;
-    lessonExamIdRef.current = activeExam?.id || '';
-    lessonPendingRef.current = false;
-    setLesson(next);
-    setLessonStatus('idle');
-    setDraftEdits({});
-    setEditingQuestions(null);
-    setUploadStatus('');
-    if (lessonTimer.current) clearTimeout(lessonTimer.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeExam?.id]);
+    classIdRef.current = activeClass?.id || '';
+    weekKeyRef.current = selectedWeekKey;
+    weekLabelRef.current = selectedWeekLabel;
+  }, [activeClass?.id, selectedWeekKey, selectedWeekLabel]);
 
   useEffect(() => {
     if (activeExam && !students.some((s) => s.id === uploadStudentId)) {
@@ -183,15 +216,38 @@ export function TabExamSms(props: TabExamSmsProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [students, activeExam?.id]);
 
+  // 반/주차가 바뀌면 화면 임시 입력을 초기화 (주차별 연동 데이터는 새 값으로 다시 불러옴)
+  useEffect(() => {
+    setDraftEdits({});
+    setEditingAnalyses({});
+    setUploadStatus('');
+    setEditingQuestions(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lessonScopeKey, activeExam?.id]);
+
+  // 주차별 전달사항 초기화 — 같은 반·주차가 유지되는 리프레시에서는 편집 중인 입력을 건드리지 않음
+  useEffect(() => {
+    if (!activeClass) return;
+    if (lessonScopeRef.current === lessonScopeKey) return;
+    const next = {
+      progress: weekNotes?.lessonProgress ?? activeExam?.lessonProgress ?? '',
+      homework: weekNotes?.lessonHomework ?? activeExam?.lessonHomework ?? '',
+      notes: weekNotes?.lessonNotes ?? activeExam?.lessonNotes ?? '',
+    };
+    lessonScopeRef.current = lessonScopeKey;
+    lessonRef.current = next;
+    lessonPendingRef.current = false;
+    setLesson(next);
+    setLessonStatus('idle');
+    if (lessonTimer.current) clearTimeout(lessonTimer.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lessonScopeKey, activeClass]);
+
   const questionsToShow = editingQuestions ?? activeExam?.questions ?? [];
 
   const examSubmissions = useMemo(
     () => (activeExam ? submissions.filter((s) => s.examId === activeExam.id) : []),
     [activeExam, submissions]
-  );
-  const examMessages = useMemo(
-    () => (activeExam ? messages.filter((m) => m.examId === activeExam.id) : []),
-    [activeExam, messages]
   );
 
   const classAverage = useMemo(() => {
@@ -200,17 +256,53 @@ export function TabExamSms(props: TabExamSmsProps) {
     return Math.round((scored.reduce((a, b) => a + (b.score || 0), 0) / scored.length) * 10) / 10;
   }, [examSubmissions]);
 
-  const unsentCount = useMemo(
-    () =>
-      examSubmissions.filter((sub) => !examMessages.find((m) => m.submissionId === sub.id)?.sentConfirmed)
-        .length,
-    [examSubmissions, examMessages]
+  /** 이 학생의 이번 주차 문자 찾기 (시험 제출 연결 → 주차 기준 → 기존 시험 기준 순) */
+  const findWeekMessage = useCallback(
+    (studentId: string, sub?: ExamSubmission): ParentMessage | null => {
+      if (sub) {
+        const bySub = messages.find((m) => m.submissionId === sub.id);
+        if (bySub) return bySub;
+      }
+      if (activeClass) {
+        const general = messages.find(
+          (m) =>
+            !m.submissionId &&
+            m.studentId === studentId &&
+            m.classId === activeClass.id &&
+            m.weekKey === selectedWeekKey
+        );
+        if (general) return general;
+      }
+      if (activeExam) {
+        const legacy = messages.find(
+          (m) => m.studentId === studentId && m.examId === activeExam.id
+        );
+        if (legacy) return legacy;
+      }
+      return null;
+    },
+    [messages, activeClass, activeExam, selectedWeekKey]
   );
 
-  // 저장 요청은 한 번에 하나씩 순서대로 보내 이전 값이 나중에 덮어쓰지 않도록 함
+  const weekMessageStats = useMemo(() => {
+    let sent = 0;
+    let draft = 0;
+    let none = 0;
+    for (const st of students) {
+      const sub = examSubmissions.find((s) => s.studentId === st.id);
+      const msg = findWeekMessage(st.id, sub);
+      if (!msg) none += 1;
+      else if (msg.sentConfirmed) sent += 1;
+      else draft += 1;
+    }
+    return { sent, draft, none, unsent: draft + none };
+  }, [students, examSubmissions, findWeekMessage]);
+
+  // ---------- 전달사항 저장 (주차별) ----------
   const persistLesson = useCallback(async () => {
-    const examId = lessonExamIdRef.current;
-    if (!examId) return;
+    const clsId = classIdRef.current;
+    const wk = weekKeyRef.current;
+    if (!clsId || !wk) return;
     if (lessonSavingRef.current) {
       lessonPendingRef.current = true;
       return;
@@ -219,17 +311,19 @@ export function TabExamSms(props: TabExamSmsProps) {
     try {
       const values = { ...lessonRef.current };
       setLessonStatus('saving');
-      const res = await fetch('/api/exams', {
-        method: 'PATCH',
+      const res = await fetch('/api/week-notes', {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id: examId,
+          classId: clsId,
+          weekKey: wk,
+          weekLabel: weekLabelRef.current,
           lessonProgress: values.progress,
           lessonHomework: values.homework,
           lessonNotes: values.notes,
         }),
       });
-      if (res.ok && lessonExamIdRef.current === examId) {
+      if (res.ok && classIdRef.current === clsId && weekKeyRef.current === wk) {
         const latest = lessonRef.current;
         if (
           latest.progress === values.progress &&
@@ -238,6 +332,7 @@ export function TabExamSms(props: TabExamSmsProps) {
         ) {
           setLessonStatus('saved');
         }
+        await onRefresh();
       }
     } catch {
       // 다음 입력이나 blur 시 다시 시도
@@ -248,7 +343,7 @@ export function TabExamSms(props: TabExamSmsProps) {
         void persistLesson();
       }
     }
-  }, []);
+  }, [onRefresh]);
 
   function updateLesson(patch: Partial<{ progress: string; homework: string; notes: string }>) {
     const next = { ...lessonRef.current, ...patch };
@@ -268,12 +363,12 @@ export function TabExamSms(props: TabExamSmsProps) {
           <FileText size={20} />
         </span>
         <div className="empty-title">반을 먼저 만들어 주세요</div>
-        <p className="empty-desc">홈에서 반을 만들면 시험 등록과 학부모 문자를 시작할 수 있습니다.</p>
+        <p className="empty-desc">홈에서 반을 만들면 시험·분석·문자를 시작할 수 있습니다.</p>
       </div>
     );
   }
 
-  // ---------- Step 1 handlers ----------
+  // ---------- ① 시험 handlers ----------
   async function handlePdfUpload(e: React.FormEvent) {
     e.preventDefault();
     if (!pdfFile || !activeClass) {
@@ -303,8 +398,7 @@ export function TabExamSms(props: TabExamSmsProps) {
         onSelectWeek(data.exam.weekKey);
       }
       await onRefresh();
-      onToast('시험을 등록했습니다. 이제 학생 시험지를 올려 주세요.');
-      onStepChange(2);
+      onToast('시험을 등록했습니다. [분석]에서 시험지를 올려 풀이 분석을 시작하세요.');
     } finally {
       setParsingPdf(false);
     }
@@ -359,10 +453,16 @@ export function TabExamSms(props: TabExamSmsProps) {
     }
   }
 
-  // ---------- Step 2 handler ----------
-  async function handleSheetUpload(files: FileList | null) {
+  // ---------- ② 분석 handlers ----------
+  function startUploadForStudent(studentId: string) {
+    setUploadStudentId(studentId);
+    pendingUploadStudentRef.current = studentId;
+    sheetInputRef.current?.click();
+  }
+
+  async function handleSheetUpload(files: FileList | null, explicitStudentId?: string) {
     if (!files || files.length === 0 || !activeExam) return;
-    const targetStudentId = uploadStudentId || students[0]?.id;
+    const targetStudentId = explicitStudentId || uploadStudentId || students[0]?.id;
     if (!targetStudentId) {
       onToast('먼저 학생 DB에서 학생을 등록해 주세요.');
       return;
@@ -405,7 +505,7 @@ export function TabExamSms(props: TabExamSmsProps) {
       }
 
       await onRefresh();
-      onToast(`${picked.length}장을 올렸습니다.`);
+      onToast(`${picked.length}장을 올렸습니다. 이제 [풀이 분석]을 눌러 주세요.`);
     } catch {
       onToast('시험지 사진을 올리지 못했습니다. 다시 시도해 주세요.');
     } finally {
@@ -429,16 +529,111 @@ export function TabExamSms(props: TabExamSmsProps) {
     onToast(sub.warningResolved ? '다시 확인이 필요한 상태로 바꿨습니다.' : '확인 완료로 표시했습니다.');
   }
 
-  // ---------- Step 3 handlers ----------
-  async function handleRunAnalysisAndSms(studentId: string) {
+  async function handleRunAnalysis(studentId: string) {
     if (!activeExam) return;
-    setRunningStudentId(studentId);
+    setRunningAnalysisId(studentId);
     try {
       const res = await fetch('/api/analysis/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ examId: activeExam.id, studentId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onToast(data.error || '풀이 분석을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      setEditingAnalyses((prev) => {
+        const next = { ...prev };
+        delete next[studentId];
+        return next;
+      });
+      await onRefresh();
+      onToast('풀이 원인 분석을 마쳤습니다.');
+    } catch {
+      onToast('풀이 분석을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setRunningAnalysisId(null);
+    }
+  }
+
+  function startEditAnalysis(studentId: string, analyses: QuestionAnalysis[]) {
+    setEditingAnalyses((prev) => ({
+      ...prev,
+      [studentId]: analyses.map((a) => ({ ...a })),
+    }));
+  }
+
+  function updateAnalysisRow(
+    studentId: string,
+    idx: number,
+    patch: Partial<QuestionAnalysis>
+  ) {
+    setEditingAnalyses((prev) => {
+      const list = prev[studentId];
+      if (!list) return prev;
+      const next = [...list];
+      const merged = { ...next[idx], ...patch };
+      if (patch.errorType !== undefined) {
+        merged.isCorrect = patch.errorType === '정답';
+        merged.status = patch.errorType === '판독 보류' ? 'HOLD_ILLEGIBLE' : 'ANALYZED';
+      }
+      next[idx] = merged;
+      return { ...prev, [studentId]: next };
+    });
+  }
+
+  function removeAnalysisRow(studentId: string, idx: number) {
+    setEditingAnalyses((prev) => {
+      const list = prev[studentId];
+      if (!list) return prev;
+      return { ...prev, [studentId]: list.filter((_, i) => i !== idx) };
+    });
+  }
+
+  async function handleSaveAnalysis(studentId: string) {
+    const list = editingAnalyses[studentId];
+    if (!list || !activeExam) return;
+    if (list.length === 0) {
+      onToast('저장할 분석 문항이 없습니다.');
+      return;
+    }
+    setSavingAnalysisId(studentId);
+    try {
+      const res = await fetch('/api/analysis/run', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ examId: activeExam.id, studentId, analyses: list }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onToast(data.error || '분석 수정을 저장하지 못했습니다.');
+        return;
+      }
+      setEditingAnalyses((prev) => {
+        const next = { ...prev };
+        delete next[studentId];
+        return next;
+      });
+      await onRefresh();
+      onToast('분석 내용을 저장했습니다.');
+    } finally {
+      setSavingAnalysisId(null);
+    }
+  }
+
+  // ---------- ③ 문자 handlers ----------
+  async function handleGenerateSms(studentId: string) {
+    if (!activeClass) return;
+    setRunningStudentId(studentId);
+    try {
+      const res = await fetch('/api/messages/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          examId: activeExam.id,
+          classId: activeClass.id,
+          weekKey: selectedWeekKey,
+          weekLabel: selectedWeekLabel,
           studentId,
           lessonProgress: lessonRef.current.progress,
           lessonHomework: lessonRef.current.homework,
@@ -447,52 +642,81 @@ export function TabExamSms(props: TabExamSmsProps) {
       });
       const data = await res.json();
       if (!res.ok) {
-        onToast(data.error || '분석과 문자 생성에 실패했습니다.');
+        onToast(data.error || '학부모 문자를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.');
         return;
       }
       setDraftEdits((prev) => ({ ...prev, [studentId]: data.message.draftText }));
+      setLessonStatus('saved');
       await onRefresh();
-      onToast('분석과 학부모 문자 초안을 만들었습니다.');
+      onToast(
+        data.examLinked
+          ? '시험 결과를 합쳐 학부모 문자 초안을 만들었습니다.'
+          : '학부모 문자 초안을 만들었습니다.'
+      );
+    } catch {
+      onToast('학부모 문자를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {
       setRunningStudentId(null);
     }
   }
 
-  async function handleSaveDraft(sub: ExamSubmission, studentId: string, text: string) {
-    if (!activeExam) return;
+  function buildMessagePayload(
+    studentId: string,
+    sub: ExamSubmission | undefined,
+    extra: { draftText?: string; sentConfirmed?: boolean }
+  ) {
+    const examLinked = Boolean(sub && (sub.analyses.length > 0 || sub.score !== null));
+    const base: Record<string, unknown> = {
+      studentId,
+      classId: activeClass?.id,
+      weekKey: selectedWeekKey,
+      ...extra,
+    };
+    if (examLinked && sub && activeExam) {
+      base.submissionId = sub.id;
+      base.examId = activeExam.id;
+    }
+    return base;
+  }
+
+  async function handleSaveDraft(studentId: string, sub: ExamSubmission | undefined, text: string) {
+    if (!activeClass) return;
     setSavingMsgId(studentId);
     try {
       const res = await fetch('/api/messages', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          submissionId: sub.id,
-          studentId,
-          examId: activeExam.id,
-          draftText: text,
-        }),
+        body: JSON.stringify(buildMessagePayload(studentId, sub, { draftText: text })),
       });
       if (res.ok) {
+        setDraftEdits((prev) => {
+          const next = { ...prev };
+          delete next[studentId];
+          return next;
+        });
         await onRefresh();
         onToast('문자 초안을 저장했습니다.');
+      } else {
+        const data = await res.json().catch(() => null);
+        onToast(data?.error || '문자 초안을 저장하지 못했습니다.');
       }
     } finally {
       setSavingMsgId(null);
     }
   }
 
-  async function handleConfirmSent(sub: ExamSubmission, studentId: string, nextSent: boolean) {
-    if (!activeExam) return;
-    await fetch('/api/messages', {
+  async function handleConfirmSent(studentId: string, sub: ExamSubmission | undefined, nextSent: boolean) {
+    if (!activeClass) return;
+    const res = await fetch('/api/messages', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        submissionId: sub.id,
-        studentId,
-        examId: activeExam.id,
-        sentConfirmed: nextSent,
-      }),
+      body: JSON.stringify(buildMessagePayload(studentId, sub, { sentConfirmed: nextSent })),
     });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      onToast(data?.error || '발송 상태를 바꾸지 못했습니다.');
+      return;
+    }
     await onRefresh();
     onToast(nextSent ? '발송 확인으로 표시했습니다.' : '미발송으로 되돌렸습니다.');
   }
@@ -506,89 +730,77 @@ export function TabExamSms(props: TabExamSmsProps) {
     }
   }
 
-  const visibleStudents = students.filter((st) => {
-    if (filterOnlyUnsent) {
-      const msg = examMessages.find((m) => m.studentId === st.id);
-      return !msg?.sentConfirmed;
-    }
-    if (filterOnlyWarnings) {
-      const sub = examSubmissions.find((s) => s.studentId === st.id);
-      return Boolean(sub && (!sub.frontNameVerified || sub.handwritingWarning) && !sub.warningResolved);
-    }
-    return true;
+  // ---------- 목록 필터 ----------
+  const analysisStudents = students.filter((st) => {
+    if (!filterOnlyWarnings) return true;
+    const sub = examSubmissions.find((s) => s.studentId === st.id);
+    return Boolean(sub && (!sub.frontNameVerified || sub.handwritingWarning) && !sub.warningResolved);
   });
 
-  return (
-    <div className="stack-md">
-      {/* 시험 선택 + 필터 */}
-      {exams.length > 0 && (
-        <div className="row-between">
-          <div className="row" style={{ flex: 1, minWidth: 0 }}>
-            <span
-              style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-3)', flexShrink: 0 }}
-            >
-              시험
-            </span>
-            <select
-              id="exam-selector-control"
-              className="select"
-              style={{ maxWidth: 460, minWidth: 0, flex: '1 1 200px' }}
-              value={activeExam?.id || ''}
-              onChange={(e) => {
-                setEditingQuestions(null);
-                onSelectExam(e.target.value);
-              }}
-            >
-              {exams.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.title}
-                </option>
-              ))}
-            </select>
-          </div>
-          {(filterOnlyUnsent || filterOnlyWarnings) && (
-            <div className="row" style={{ gap: 6 }}>
-              <span className="pill pill-amber">
-                {filterOnlyUnsent ? '문자 미발송만' : '확인 필요만'}
-              </span>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={onClearFilters}>
-                전체 보기
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+  const smsStudents = students.filter((st) => {
+    if (!filterOnlyUnsent) return true;
+    const sub = examSubmissions.find((s) => s.studentId === st.id);
+    return !findWeekMessage(st.id, sub)?.sentConfirmed;
+  });
 
-      {/* 3단계 세그먼트 컨트롤 */}
-      <div className="segmented" role="tablist" aria-label="시험 등록 단계">
-        {STEP_ITEMS.map((item) => (
+  const submittedCount = examSubmissions.filter((s) => s.pages.length > 0).length;
+  const analyzedCount = examSubmissions.filter((s) => isAnalyzedSubmission(s)).length;
+
+  const showExamSelector = section !== 'sms' && exams.length > 0;
+
+  return (
+    <div className="stack-md" data-section={section}>
+      {/* ============ 고정 3 서브메뉴: 시험 / 분석 / 문자 ============ */}
+      <div className="segmented" role="tablist" aria-label="시험·분석·문자">
+        {SECTION_ITEMS.map((item) => (
           <button
-            key={item.step}
-            id={`step-btn-${item.step}`}
+            key={item.section}
+            id={`exam-subnav-${item.section}`}
             type="button"
             role="tab"
-            aria-selected={displayStep === item.step}
-            className={`segmented-btn ${displayStep === item.step ? 'active' : ''}`}
-            disabled={!activeExam && item.step !== 1}
-            onClick={() => {
-              if (!activeExam && item.step !== 1) return;
-              onStepChange(item.step);
-            }}
+            aria-selected={section === item.section}
+            className={`segmented-btn ${section === item.section ? 'active' : ''}`}
+            onClick={() => onSectionChange(item.section)}
           >
             {item.label}
           </button>
         ))}
       </div>
 
-      {/* ==================== STEP 1: 시험 등록 ==================== */}
-      {displayStep === 1 && (
+      {/* 시험 선택 (시험·분석 영역) */}
+      {showExamSelector && (
+        <div className="row" style={{ flex: 1, minWidth: 0 }}>
+          <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-3)', flexShrink: 0 }}>
+            시험
+          </span>
+          <select
+            id="exam-selector-control"
+            className="select"
+            style={{ maxWidth: 460, minWidth: 0, flex: '1 1 200px' }}
+            value={activeExam?.id || ''}
+            onChange={(e) => {
+              setEditingQuestions(null);
+              onSelectExam(e.target.value);
+            }}
+          >
+            {exams.map((ex) => (
+              <option key={ex.id} value={ex.id}>
+                {ex.title}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {/* ==================== ① 시험 ==================== */}
+      {section === 'exam' && (
         <div className="stack-md">
           <form onSubmit={handlePdfUpload} className="card card-pad stack-md">
             <div>
               <h2 className="card-title">시험 등록</h2>
               <p className="card-sub">
                 {exams.length === 0
-                  ? `${selectedWeekLabel}에 아직 시험이 없습니다. 시험지나 답지 PDF를 올려 첫 시험을 등록하세요.`
+                  ? `${selectedWeekLabel}에 아직 시험이 없습니다. 시험을 보지 않은 주차라면 비워두어도 됩니다.`
                   : `${selectedWeekLabel} · 시험지나 답지 PDF를 올리면 문항과 정답을 정리합니다.`}
               </p>
             </div>
@@ -657,63 +869,81 @@ export function TabExamSms(props: TabExamSmsProps) {
 
           <div className="card">
             <div className="card-head">
-              <div>
-                <h3 className="card-title">문항 {questionsToShow.length}개</h3>
-                <p className="card-sub">PDF를 올리면 자동으로 채워지고, 직접 고치거나 추가할 수 있습니다.</p>
+              <div style={{ minWidth: 0 }}>
+                <h3 className="card-title">
+                  {activeExam ? activeExam.title : '등록된 시험'}
+                </h3>
+                <p className="card-sub">
+                  {activeExam
+                    ? `문항 ${questionsToShow.length}개 · PDF를 올리면 자동으로 채워지고, 직접 고치거나 추가할 수 있습니다.`
+                    : '이 주차에 등록된 시험이 없습니다. 시험을 등록하면 문항과 정답이 여기에 정리됩니다.'}
+                </p>
               </div>
-              <div className="row" style={{ gap: 6 }}>
-                {editingQuestions === null ? (
-                  <button
-                    id="edit-questions-btn"
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={startEditQuestions}
-                  >
-                    문항 편집
-                  </button>
-                ) : (
-                  <>
+              {activeExam && (
+                <div className="row" style={{ gap: 6 }}>
+                  {editingQuestions === null ? (
                     <button
+                      id="edit-questions-btn"
                       type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() =>
-                        setEditingQuestions([
-                          ...editingQuestions,
-                          {
-                            questionNumber: editingQuestions.length + 1,
-                            unitName: '',
-                            difficulty: '중',
-                            correctAnswer: '',
-                            points: 10,
-                            solutionTrapSummary: '',
-                          },
-                        ])
-                      }
+                      className="btn btn-secondary btn-sm"
+                      onClick={startEditQuestions}
                     >
-                      <Plus size={13} /> 문항 추가
+                      문항 편집
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setEditingQuestions(null)}
-                    >
-                      취소
-                    </button>
-                    <button
-                      id="save-questions-btn"
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={handleSaveQuestions}
-                      disabled={savingQuestions}
-                    >
-                      <Save size={13} /> {savingQuestions ? '저장 중…' : '저장'}
-                    </button>
-                  </>
-                )}
-              </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() =>
+                          setEditingQuestions([
+                            ...editingQuestions,
+                            {
+                              questionNumber: editingQuestions.length + 1,
+                              unitName: '',
+                              difficulty: '중',
+                              correctAnswer: '',
+                              points: 10,
+                              solutionTrapSummary: '',
+                            },
+                          ])
+                        }
+                      >
+                        <Plus size={13} /> 문항 추가
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setEditingQuestions(null)}
+                      >
+                        취소
+                      </button>
+                      <button
+                        id="save-questions-btn"
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={handleSaveQuestions}
+                        disabled={savingQuestions}
+                      >
+                        <Save size={13} /> {savingQuestions ? '저장 중…' : '저장'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
-            {questionsToShow.length === 0 && editingQuestions === null ? (
+            {!activeExam ? (
+              <div className="empty" style={{ padding: '28px 16px 30px' }}>
+                <span className="empty-icon">
+                  <FileText size={20} />
+                </span>
+                <div className="empty-title">이번 주차에 등록된 시험이 없습니다</div>
+                <p className="empty-desc" style={{ marginBottom: 0 }}>
+                  시험을 보셨다면 위에서 시험지·답지 PDF로 등록해 주세요.
+                </p>
+              </div>
+            ) : questionsToShow.length === 0 && editingQuestions === null ? (
               <div className="empty" style={{ padding: '28px 16px 30px' }}>
                 <span className="empty-icon">
                   <FileText size={20} />
@@ -724,282 +954,434 @@ export function TabExamSms(props: TabExamSmsProps) {
                 </p>
               </div>
             ) : (
-            <div className="table-wrap">
-              <table className="table table-wide">
-                <thead>
-                  <tr>
-                    <th style={{ width: 56 }}>번호</th>
-                    <th style={{ width: 150 }}>단원</th>
-                    <th style={{ width: 72 }}>난이도</th>
-                    <th style={{ width: 96 }}>정답</th>
-                    <th style={{ width: 64 }}>배점</th>
-                    <th>핵심 풀이</th>
-                    {editingQuestions !== null && <th style={{ width: 44 }} />}
-                  </tr>
-                </thead>
-                <tbody>
-                  {questionsToShow.length === 0 ? (
+              <div className="table-wrap">
+                <table className="table table-wide">
+                  <thead>
                     <tr>
-                      <td
-                        colSpan={6}
-                        style={{ textAlign: 'center', color: 'var(--text-3)', padding: '28px 12px' }}
-                      >
-                        아직 문항이 없습니다. PDF를 올리거나 &lsquo;문항 편집&rsquo;으로 직접 추가해 보세요.
-                      </td>
+                      <th style={{ width: 56 }}>번호</th>
+                      <th style={{ width: 150 }}>단원</th>
+                      <th style={{ width: 72 }}>난이도</th>
+                      <th style={{ width: 96 }}>정답</th>
+                      <th style={{ width: 64 }}>배점</th>
+                      <th>핵심 풀이</th>
+                      {editingQuestions !== null && <th style={{ width: 44 }} />}
                     </tr>
-                  ) : (
-                    questionsToShow.map((q, idx) => (
-                      <tr key={idx}>
-                        <td className="tabular" style={{ fontWeight: 700 }}>
-                          {q.questionNumber}번
+                  </thead>
+                  <tbody>
+                    {questionsToShow.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          style={{ textAlign: 'center', color: 'var(--text-3)', padding: '28px 12px' }}
+                        >
+                          아직 문항이 없습니다. PDF를 올리거나 &lsquo;문항 편집&rsquo;으로 직접 추가해 보세요.
                         </td>
-                        <td>
-                          {editingQuestions ? (
-                            <input
-                              className="input input-sm"
-                              value={q.unitName}
-                              onChange={(e) => {
-                                const next = [...editingQuestions];
-                                next[idx] = { ...next[idx], unitName: e.target.value };
-                                setEditingQuestions(next);
-                              }}
-                            />
-                          ) : (
-                            q.unitName
-                          )}
-                        </td>
-                        <td>
-                          {editingQuestions ? (
-                            <select
-                              className="select input-sm"
-                              value={q.difficulty}
-                              onChange={(e) => {
-                                const next = [...editingQuestions];
-                                next[idx] = {
-                                  ...next[idx],
-                                  difficulty: e.target.value as QuestionDifficulty,
-                                };
-                                setEditingQuestions(next);
-                              }}
-                            >
-                              <option value="하">하</option>
-                              <option value="중">중</option>
-                              <option value="상">상</option>
-                              <option value="최상">최상</option>
-                            </select>
-                          ) : (
-                            <span
-                              className={`pill ${
-                                q.difficulty === '상' || q.difficulty === '최상' ? 'pill-blue' : ''
-                              }`}
-                            >
-                              {q.difficulty}
-                            </span>
-                          )}
-                        </td>
-                        <td className="tabular" style={{ fontWeight: 600 }}>
-                          {editingQuestions ? (
-                            <input
-                              className="input input-sm"
-                              value={q.correctAnswer}
-                              onChange={(e) => {
-                                const next = [...editingQuestions];
-                                next[idx] = { ...next[idx], correctAnswer: e.target.value };
-                                setEditingQuestions(next);
-                              }}
-                            />
-                          ) : (
-                            q.correctAnswer
-                          )}
-                        </td>
-                        <td className="tabular">
-                          {editingQuestions ? (
-                            <input
-                              className="input input-sm tabular"
-                              type="number"
-                              step="0.5"
-                              value={q.points}
-                              onChange={(e) => {
-                                const next = [...editingQuestions];
-                                next[idx] = { ...next[idx], points: Number(e.target.value) };
-                                setEditingQuestions(next);
-                              }}
-                            />
-                          ) : (
-                            q.points
-                          )}
-                        </td>
-                        <td>
-                          {editingQuestions ? (
-                            <input
-                              className="input input-sm"
-                              value={q.solutionTrapSummary}
-                              onChange={(e) => {
-                                const next = [...editingQuestions];
-                                next[idx] = { ...next[idx], solutionTrapSummary: e.target.value };
-                                setEditingQuestions(next);
-                              }}
-                            />
-                          ) : (
-                            <span style={{ color: 'var(--text-2)' }}>{q.solutionTrapSummary}</span>
-                          )}
-                        </td>
-                        {editingQuestions !== null && (
-                          <td>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-icon"
-                              aria-label="문항 삭제"
-                              onClick={() =>
-                                setEditingQuestions(
-                                  editingQuestions
-                                    .filter((_, i) => i !== idx)
-                                    .map((item, n) => ({ ...item, questionNumber: n + 1 }))
-                                )
-                              }
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          </td>
-                        )}
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    ) : (
+                      questionsToShow.map((q, idx) => (
+                        <tr key={idx}>
+                          <td className="tabular" style={{ fontWeight: 700 }}>
+                            {q.questionNumber}번
+                          </td>
+                          <td>
+                            {editingQuestions ? (
+                              <input
+                                className="input input-sm"
+                                value={q.unitName}
+                                onChange={(e) => {
+                                  const next = [...editingQuestions];
+                                  next[idx] = { ...next[idx], unitName: e.target.value };
+                                  setEditingQuestions(next);
+                                }}
+                              />
+                            ) : (
+                              q.unitName
+                            )}
+                          </td>
+                          <td>
+                            {editingQuestions ? (
+                              <select
+                                className="select input-sm"
+                                value={q.difficulty}
+                                onChange={(e) => {
+                                  const next = [...editingQuestions];
+                                  next[idx] = {
+                                    ...next[idx],
+                                    difficulty: e.target.value as QuestionDifficulty,
+                                  };
+                                  setEditingQuestions(next);
+                                }}
+                              >
+                                <option value="하">하</option>
+                                <option value="중">중</option>
+                                <option value="상">상</option>
+                                <option value="최상">최상</option>
+                              </select>
+                            ) : (
+                              <span
+                                className={`pill ${
+                                  q.difficulty === '상' || q.difficulty === '최상' ? 'pill-blue' : ''
+                                }`}
+                              >
+                                {q.difficulty}
+                              </span>
+                            )}
+                          </td>
+                          <td className="tabular" style={{ fontWeight: 600 }}>
+                            {editingQuestions ? (
+                              <input
+                                className="input input-sm"
+                                value={q.correctAnswer}
+                                onChange={(e) => {
+                                  const next = [...editingQuestions];
+                                  next[idx] = { ...next[idx], correctAnswer: e.target.value };
+                                  setEditingQuestions(next);
+                                }}
+                              />
+                            ) : (
+                              q.correctAnswer
+                            )}
+                          </td>
+                          <td className="tabular">
+                            {editingQuestions ? (
+                              <input
+                                className="input input-sm tabular"
+                                type="number"
+                                step="0.5"
+                                value={q.points}
+                                onChange={(e) => {
+                                  const next = [...editingQuestions];
+                                  next[idx] = { ...next[idx], points: Number(e.target.value) };
+                                  setEditingQuestions(next);
+                                }}
+                              />
+                            ) : (
+                              q.points
+                            )}
+                          </td>
+                          <td>
+                            {editingQuestions ? (
+                              <input
+                                className="input input-sm"
+                                value={q.solutionTrapSummary}
+                                onChange={(e) => {
+                                  const next = [...editingQuestions];
+                                  next[idx] = { ...next[idx], solutionTrapSummary: e.target.value };
+                                  setEditingQuestions(next);
+                                }}
+                              />
+                            ) : (
+                              <span style={{ color: 'var(--text-2)' }}>{q.solutionTrapSummary}</span>
+                            )}
+                          </td>
+                          {editingQuestions !== null && (
+                            <td>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-icon"
+                                aria-label="문항 삭제"
+                                onClick={() =>
+                                  setEditingQuestions(
+                                    editingQuestions
+                                      .filter((_, i) => i !== idx)
+                                      .map((item, n) => ({ ...item, questionNumber: n + 1 }))
+                                  )
+                                }
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </div>
       )}
 
-      {/* ==================== STEP 2: 시험지 올리기 ==================== */}
-      {displayStep === 2 && activeExam && (
-        <div className="stack-md">
-          <div className="card card-pad stack-md">
-            <div>
-              <h2 className="card-title">시험지 올리기</h2>
-              <p className="card-sub">학생을 고르고 답안지 사진을 올리세요. 한 번에 최대 3장까지 올릴 수 있습니다.</p>
-            </div>
-
-            <div className="grid-2">
-              <label className="field">
-                <span className="field-label">학생</span>
-                <select
-                  id="upload-student-select"
-                  className="select"
-                  value={uploadStudentId || students[0]?.id || ''}
-                  onChange={(e) => setUploadStudentId(e.target.value)}
-                >
-                  {students.length === 0 ? (
-                    <option value="">학생 없음</option>
-                  ) : (
-                    students.map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.name}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </label>
-
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <button
-                  type="button"
-                  className="switch-row"
-                  role="switch"
-                  aria-checked={maskTopName}
-                  onClick={() => setMaskTopName((v) => !v)}
-                >
-                  <span className="switch-copy">
-                    <span className="switch-label">상단 이름 가림</span>
-                    <span className="switch-desc" style={{ display: 'block' }}>
-                      사진 위쪽 이름 부분을 가려서 저장합니다.
-                    </span>
-                  </span>
-                  <span className="toggle" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="switch-row"
-                  role="switch"
-                  aria-checked={frontNameChecked}
-                  onClick={() => setFrontNameChecked((v) => !v)}
-                >
-                  <span className="switch-copy">
-                    <span className="switch-label">앞장 이름 확인</span>
-                    <span className="switch-desc" style={{ display: 'block' }}>
-                      앞장에 학생 이름이 정확히 적혀 있습니다.
-                    </span>
-                  </span>
-                  <span className="toggle" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            <div className="row" style={{ gap: 10 }}>
-              <label
+      {/* ==================== ② 분석 ==================== */}
+      {section === 'analysis' &&
+        (!activeExam ? (
+          <div className="card empty" id="analysis-no-exam-guide">
+            <span className="empty-icon">
+              <Sparkles size={20} />
+            </span>
+            <div className="empty-title">이번 주차에 등록된 시험이 없습니다</div>
+            <p className="empty-desc">
+              시험을 보셨다면 [시험]에서 먼저 등록해 주세요. 시험이 없는 주차에는 [문자]로 바로 학부모
+              문자를 보낼 수 있습니다.
+            </p>
+            <div className="empty-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                id="analysis-go-exam-btn"
+                type="button"
                 className="btn btn-primary"
-                style={{ cursor: uploading || !activeExam ? 'not-allowed' : 'pointer', opacity: uploading ? 0.6 : 1 }}
+                onClick={() => onSectionChange('exam')}
               >
-                <Camera size={15} />
-                {uploading ? '올리는 중…' : '시험지 촬영 · 사진 선택'}
-                <input
-                  id="exam-sheet-file-input"
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  disabled={uploading || !activeExam}
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    void handleSheetUpload(e.target.files);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-              {uploadStatus && (
-                <span style={{ fontSize: 12.5, color: 'var(--blue)', fontWeight: 600 }}>
-                  {uploadStatus}
-                </span>
-              )}
+                시험 등록하러 가기
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => onSectionChange('sms')}
+              >
+                문자로 이동
+              </button>
             </div>
           </div>
-
-          <div className="card">
-            <div className="card-head">
-              <div>
-                <h3 className="card-title">학생별 제출 현황</h3>
-                <p className="card-sub">이름과 답안지가 맞는지 확인하고, 확인 필요 표시를 정리하세요.</p>
+        ) : (
+          <div className="stack-md">
+            <div className="row-between" style={{ alignItems: 'center' }}>
+              <p className="page-sub" style={{ margin: 0, fontSize: 13.5 }}>
+                반 평균{' '}
+                <strong className="tabular" style={{ color: 'var(--text)' }}>
+                  {classAverage}점
+                </strong>
+                <span style={{ margin: '0 6px', color: 'var(--border-strong)' }}>·</span>
+                시험지 제출{' '}
+                <strong className="tabular" style={{ color: 'var(--text)' }}>
+                  {submittedCount}명
+                </strong>
+                <span style={{ margin: '0 6px', color: 'var(--border-strong)' }}>·</span>
+                분석 완료{' '}
+                <strong className="tabular" style={{ color: 'var(--text)' }}>
+                  {analyzedCount}명
+                </strong>
+              </p>
+              <div className="row" style={{ gap: 6 }}>
+                {filterOnlyWarnings && <span className="pill pill-amber">확인 필요만</span>}
+                {filterOnlyWarnings && (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={onClearFilters}>
+                    전체 보기
+                  </button>
+                )}
               </div>
             </div>
-            <div className="card-body" style={{ paddingTop: 6, paddingBottom: 10 }}>
-              {visibleStudents.length === 0 ? (
-                <div className="empty" style={{ padding: '24px 12px' }}>
-                  <div className="empty-title" style={{ fontSize: 13.5 }}>
-                    {students.length === 0 ? '등록된 학생이 없습니다' : '확인할 학생이 없습니다'}
-                  </div>
-                  <p className="empty-desc" style={{ marginBottom: 0 }}>
-                    {students.length === 0
-                      ? '학생 DB에서 학생 명단을 먼저 등록해 주세요.'
-                      : '전체 보기를 누르면 모든 학생이 표시됩니다.'}
+
+            {/* 시험지 올리기 */}
+            <div className="card card-pad stack-md" id="analysis-upload-card">
+              <div>
+                <h2 className="card-title">시험지 올리기</h2>
+                <p className="card-sub">
+                  학생을 고르고 답안지 사진을 올리세요. 한 번에 최대 3장까지 올릴 수 있습니다.
+                </p>
+              </div>
+
+              <div className="grid-2">
+                <label className="field">
+                  <span className="field-label">학생</span>
+                  <select
+                    id="upload-student-select"
+                    className="select"
+                    value={uploadStudentId || students[0]?.id || ''}
+                    onChange={(e) => setUploadStudentId(e.target.value)}
+                  >
+                    {students.length === 0 ? (
+                      <option value="">학생 없음</option>
+                    ) : (
+                      students.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.name}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </label>
+
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  <button
+                    type="button"
+                    className="switch-row"
+                    role="switch"
+                    aria-checked={maskTopName}
+                    onClick={() => setMaskTopName((v) => !v)}
+                  >
+                    <span className="switch-copy">
+                      <span className="switch-label">상단 이름 가림</span>
+                      <span className="switch-desc" style={{ display: 'block' }}>
+                        사진 위쪽 이름 부분을 가려서 저장합니다.
+                      </span>
+                    </span>
+                    <span className="toggle" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="switch-row"
+                    role="switch"
+                    aria-checked={frontNameChecked}
+                    onClick={() => setFrontNameChecked((v) => !v)}
+                  >
+                    <span className="switch-copy">
+                      <span className="switch-label">앞장 이름 확인</span>
+                      <span className="switch-desc" style={{ display: 'block' }}>
+                        앞장에 학생 이름이 정확히 적혀 있습니다.
+                      </span>
+                    </span>
+                    <span className="toggle" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="row" style={{ gap: 10 }}>
+                <label
+                  className="btn btn-primary"
+                  style={{
+                    cursor: uploading || !activeExam ? 'not-allowed' : 'pointer',
+                    opacity: uploading ? 0.6 : 1,
+                  }}
+                >
+                  <Camera size={15} />
+                  {uploading ? '올리는 중…' : '시험지 촬영 · 사진 선택'}
+                  <input
+                    ref={sheetInputRef}
+                    id="exam-sheet-file-input"
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={uploading || !activeExam}
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const target = pendingUploadStudentRef.current || undefined;
+                      pendingUploadStudentRef.current = null;
+                      void handleSheetUpload(e.target.files, target);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {uploadStatus && (
+                  <span style={{ fontSize: 12.5, color: 'var(--blue)', fontWeight: 600 }}>
+                    {uploadStatus}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* 학생별 제출 · 풀이 분석 */}
+            <div className="card">
+              <div className="card-head">
+                <div>
+                  <h3 className="card-title">
+                    학생별 제출 · 풀이 분석
+                  </h3>
+                  <p className="card-sub">
+                    시험지를 올린 학생은 [풀이 분석]으로 오답 원인과 취약 단원을 확인하고, 직접 고쳐 저장할 수
+                    있습니다.
                   </p>
                 </div>
-              ) : (
-                visibleStudents.map((st) => {
-                  const sub = examSubmissions.find((s) => s.studentId === st.id);
-                  const hasWarning = Boolean(
-                    sub && (!sub.frontNameVerified || sub.handwritingWarning) && !sub.warningResolved
-                  );
-                  return (
-                    <div key={st.id} className="list-row" style={{ alignItems: 'center' }}>
-                      <div style={{ flex: '1 1 140px', minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, fontSize: 13.5 }}>{st.name}</div>
-                        <div style={{ fontSize: 12, color: 'var(--text-3)' }}>
-                          {sub ? (sub.pages.length > 0 ? `${sub.pages.length}장` : '사진 없음') : '미제출'}
+              </div>
+              <div className="card-body stack-md" style={{ paddingTop: 8 }}>
+                {students.length === 0 ? (
+                  <div className="empty" style={{ padding: '24px 12px' }}>
+                    <div className="empty-title" style={{ fontSize: 13.5 }}>
+                      등록된 학생이 없습니다
+                    </div>
+                    <p className="empty-desc" style={{ marginBottom: 0 }}>
+                      학생 DB에서 학생 명단을 먼저 등록해 주세요.
+                    </p>
+                  </div>
+                ) : analysisStudents.length === 0 ? (
+                  <div className="empty" style={{ padding: '24px 12px' }}>
+                    <div className="empty-title" style={{ fontSize: 13.5 }}>
+                      확인이 필요한 학생이 없습니다
+                    </div>
+                    <p className="empty-desc" style={{ marginBottom: 0 }}>
+                      전체 보기를 누르면 모든 학생이 표시됩니다.
+                    </p>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={onClearFilters}>
+                      전체 보기
+                    </button>
+                  </div>
+                ) : (
+                  analysisStudents.map((st) => {
+                    const sub = examSubmissions.find((s) => s.studentId === st.id);
+                    const hasWarning = Boolean(
+                      sub && (!sub.frontNameVerified || sub.handwritingWarning) && !sub.warningResolved
+                    );
+                    const editing = editingAnalyses[st.id];
+                    const analyses = sub?.analyses ?? [];
+                    const weakUnits = getWeakUnits(activeExam, analyses);
+                    const analyzed = isAnalyzedSubmission(sub);
+
+                    return (
+                      <div key={st.id} className="card card-pad stack-sm" data-analysis-card={st.id}>
+                        <div className="row-between" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: 15, fontWeight: 700 }}>{st.name}</span>
+                            {sub ? (
+                              <span className="pill">
+                                {sub.pages.length > 0 ? `${sub.pages.length}장` : '사진 없음'}
+                              </span>
+                            ) : (
+                              <span className="pill">미제출</span>
+                            )}
+                            {sub?.score !== null && sub?.score !== undefined && (
+                              <span className="pill pill-blue tabular">{sub.score}점</span>
+                            )}
+                            {hasWarning ? (
+                              <span className="pill pill-amber">
+                                <AlertTriangle size={12} /> 확인 필요
+                              </span>
+                            ) : sub?.warningResolved ? (
+                              <span className="pill pill-green">
+                                <Check size={12} /> 확인 완료
+                              </span>
+                            ) : sub ? (
+                              <span className="pill pill-green">이상 없음</span>
+                            ) : null}
+                            {sub?.analyses.some(
+                              (a) => a.status === 'HOLD_ILLEGIBLE' || a.errorType === '판독 보류'
+                            ) && (
+                              <span className="pill pill-red">
+                                <ShieldAlert size={12} /> 판독 보류
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="row" style={{ gap: 6 }}>
+                            {sub && (hasWarning || sub.warningResolved) && (
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${hasWarning ? 'btn-primary' : 'btn-secondary'}`}
+                                onClick={() => handleToggleWarningResolved(sub)}
+                              >
+                                {hasWarning ? '확인 완료' : '다시 열기'}
+                              </button>
+                            )}
+                            {!sub || sub.pages.length === 0 ? (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => startUploadForStudent(st.id)}
+                              >
+                                <Camera size={13} /> 시험지 올리기
+                              </button>
+                            ) : (
+                              <button
+                                id={`run-analysis-${st.id}`}
+                                type="button"
+                                className="btn btn-soft btn-sm sms-ai-run-btn"
+                                onClick={() => handleRunAnalysis(st.id)}
+                                disabled={runningAnalysisId === st.id}
+                              >
+                                {runningAnalysisId === st.id ? (
+                                  <>
+                                    <RefreshCw size={13} className="spin" /> 분석 중…
+                                  </>
+                                ) : (
+                                  <>
+                                    <Sparkles size={13} /> {analyzed ? '다시 분석' : '풀이 분석'}
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <div style={{ flex: '2 1 200px', minWidth: 0 }}>
-                        {hasWarning ? (
+
+                        {sub && hasWarning && (
                           <div
                             style={{
                               display: 'flex',
@@ -1011,71 +1393,186 @@ export function TabExamSms(props: TabExamSmsProps) {
                             }}
                           >
                             <AlertTriangle size={14} style={{ marginTop: 2, flexShrink: 0 }} />
-                            <span>{sub?.handwritingWarningReason || '이름 확인이 필요합니다.'}</span>
+                            <span>{sub.handwritingWarningReason || '이름 확인이 필요합니다.'}</span>
                           </div>
-                        ) : sub?.warningResolved ? (
-                          <span className="pill pill-green">확인 완료</span>
-                        ) : sub ? (
-                          <span className="pill pill-green">이상 없음</span>
-                        ) : (
-                          <span className="pill">미제출</span>
+                        )}
+
+                        {sub && sub.pages.length > 0 && editing && (
+                          <div className="stack-sm analysis-edit-box">
+                            {editing.map((a, idx) => {
+                              const q = activeExam.questions.find(
+                                (qq) => qq.questionNumber === a.questionNumber
+                              );
+                              return (
+                                <div key={a.questionNumber} className="analysis-edit-row">
+                                  <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                                    <span className="tabular" style={{ fontWeight: 700, minWidth: 34 }}>
+                                      {a.questionNumber}번
+                                    </span>
+                                    <span style={{ fontSize: 12.5, color: 'var(--text-3)', flex: 1, minWidth: 0 }}>
+                                      {q?.unitName || '단원 정보 없음'}
+                                    </span>
+                                    <select
+                                      className="select input-sm"
+                                      style={{ width: 110 }}
+                                      aria-label={`${a.questionNumber}번 오답 유형`}
+                                      value={a.errorType}
+                                      onChange={(e) =>
+                                        updateAnalysisRow(st.id, idx, {
+                                          errorType: e.target.value as ErrorHabitType,
+                                        })
+                                      }
+                                    >
+                                      {ERROR_TYPE_OPTIONS.map((opt) => (
+                                        <option key={opt} value={opt}>
+                                          {opt}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-icon"
+                                      aria-label={`${a.questionNumber}번 분석 삭제`}
+                                      onClick={() => removeAnalysisRow(st.id, idx)}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                  <input
+                                    className="input input-sm"
+                                    aria-label={`${a.questionNumber}번 원인 설명`}
+                                    placeholder="원인·보완 포인트"
+                                    value={a.causeSummary}
+                                    onChange={(e) =>
+                                      updateAnalysisRow(st.id, idx, { causeSummary: e.target.value })
+                                    }
+                                  />
+                                </div>
+                              );
+                            })}
+                            <div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
+                              <button
+                                id={`cancel-analysis-${st.id}`}
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() =>
+                                  setEditingAnalyses((prev) => {
+                                    const next = { ...prev };
+                                    delete next[st.id];
+                                    return next;
+                                  })
+                                }
+                              >
+                                취소
+                              </button>
+                              <button
+                                id={`save-analysis-${st.id}`}
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => handleSaveAnalysis(st.id)}
+                                disabled={savingAnalysisId === st.id || editing.length === 0}
+                              >
+                                <Save size={13} />{' '}
+                                {savingAnalysisId === st.id ? '저장 중…' : '분석 저장'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {sub && sub.pages.length > 0 && !editing && analyzed && (
+                          <div className="stack-sm">
+                            {analyses.length > 0 ? (
+                              <div>
+                                <div
+                                  style={{
+                                    fontSize: 12.5,
+                                    fontWeight: 700,
+                                    color: 'var(--text-2)',
+                                    marginBottom: 4,
+                                  }}
+                                >
+                                  틀린 문항 {analyses.filter((a) => !a.isCorrect).length}개
+                                </div>
+                                {analyses.map((a) => (
+                                  <div key={a.questionNumber} className="list-row">
+                                    <span
+                                      className="tabular"
+                                      style={{ fontWeight: 700, minWidth: 30, fontSize: 13 }}
+                                    >
+                                      {a.questionNumber}번
+                                    </span>
+                                    <span className={habitPillClass(a.errorType)}>{a.errorType}</span>
+                                    <span style={{ color: 'var(--text-2)', flex: 1, fontSize: 13 }}>
+                                      {a.causeSummary}
+                                      {a.studentAnswer ? (
+                                        <span style={{ color: 'var(--text-3)' }}> · 답 {a.studentAnswer}</span>
+                                      ) : null}
+                                    </span>
+                                  </div>
+                                ))}
+                                {weakUnits.length > 0 && (
+                                  <div className="weak-unit-row">
+                                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-3)' }}>
+                                      취약 단원
+                                    </span>
+                                    {weakUnits.map((w) => (
+                                      <span key={w.unitName} className="pill pill-blue">
+                                        {w.unitName} · {w.count}문항
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                <div className="row" style={{ justifyContent: 'flex-end', marginTop: 6 }}>
+                                  <button
+                                    id={`edit-analysis-${st.id}`}
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => startEditAnalysis(st.id, analyses)}
+                                  >
+                                    <Pencil size={12} /> 분석 수정
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div style={{ fontSize: 13, color: 'var(--green)', fontWeight: 600 }}>
+                                틀린 문항이 없습니다 · 전 문항 정답
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {sub && sub.pages.length > 0 && !editing && !analyzed && (
+                          <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
+                            아직 풀이 분석을 하지 않았습니다. [풀이 분석]을 눌러 오답 원인을 확인해 보세요.
+                          </div>
                         )}
                       </div>
-                      <div style={{ flexShrink: 0 }}>
-                        {sub && (hasWarning || sub.warningResolved) && (
-                          <button
-                            type="button"
-                            className={`btn btn-sm ${hasWarning ? 'btn-primary' : 'btn-secondary'}`}
-                            onClick={() => handleToggleWarningResolved(sub)}
-                          >
-                            {hasWarning ? '확인 완료' : '다시 열기'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
+                    );
+                  })
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        ))}
 
-      {/* ==================== STEP 3: 분석 · 문자 ==================== */}
-      {displayStep === 3 && activeExam && (
+      {/* ==================== ③ 문자 (시험 유무와 무관하게 독립 동작) ==================== */}
+      {section === 'sms' && (
         <div className="stack-md">
-          <div className="row-between" style={{ alignItems: 'center' }}>
-            <p className="page-sub" style={{ margin: 0, fontSize: 13.5 }}>
-              반 평균 <strong className="tabular" style={{ color: 'var(--text)' }}>{classAverage}점</strong>
-              <span style={{ margin: '0 6px', color: 'var(--border-strong)' }}>·</span>
-              미발송 <strong className="tabular" style={{ color: 'var(--text)' }}>{unsentCount}명</strong>
-            </p>
-            <div className="row" style={{ gap: 6 }}>
-              {filterOnlyUnsent && <span className="pill pill-amber">문자 미발송만</span>}
-              {filterOnlyWarnings && <span className="pill pill-amber">확인 필요만</span>}
-              {(filterOnlyUnsent || filterOnlyWarnings) && (
-                <button type="button" className="btn btn-secondary btn-sm" onClick={onClearFilters}>
-                  전체 보기
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* 수업 전달사항 */}
+          {/* 주차별 수업 전달사항 */}
           <div className="card card-pad stack-md">
             <div className="row-between">
               <div>
                 <h3 className="card-title">이번 수업 전달사항</h3>
-                <p className="card-sub">학부모 문자에 함께 담깁니다. 입력하면 자동으로 저장됩니다.</p>
+                <p className="card-sub">
+                  {selectedWeekLabel} · 학부모 문자에 함께 담깁니다. 입력하면 자동으로 저장됩니다.
+                </p>
               </div>
               {lessonStatus === 'saved' && (
                 <span id="lesson-saved-flag" className="saved-flag">
                   <Check size={13} /> 저장됨
                 </span>
               )}
-              {lessonStatus === 'saving' && (
-                <span className="dirty-flag">저장 중…</span>
-              )}
+              {lessonStatus === 'saving' && <span className="dirty-flag">저장 중…</span>}
             </div>
             <div className="grid-3">
               <label className="field">
@@ -1123,6 +1620,52 @@ export function TabExamSms(props: TabExamSmsProps) {
             </div>
           </div>
 
+          {/* 시험 연동 안내 */}
+          <div className="info-banner" id="sms-exam-link-banner">
+            <Info size={15} />
+            {activeExam ? (
+              <span>
+                이번 주차 시험 <strong>{activeExam.title}</strong>이(가) 등록되어 있습니다. 시험지를 올려 풀이 분석까지
+                마친 학생은 점수·오답 분석이 문자에 자동으로 합쳐집니다.
+              </span>
+            ) : (
+              <span>
+                이번 주차에는 등록된 시험이 없습니다. 오늘 진도·숙제·전달사항과 학생별 메모만으로 수업 안내
+                문자를 만들 수 있습니다.
+              </span>
+            )}
+          </div>
+
+          <div className="row-between" style={{ alignItems: 'center' }}>
+            <p className="page-sub" style={{ margin: 0, fontSize: 13.5 }}>
+              {activeExam && (
+                <>
+                  반 평균{' '}
+                  <strong className="tabular" style={{ color: 'var(--text)' }}>
+                    {classAverage}점
+                  </strong>
+                  <span style={{ margin: '0 6px', color: 'var(--border-strong)' }}>·</span>
+                </>
+              )}
+              문자 미발송{' '}
+              <strong className="tabular" style={{ color: 'var(--text)' }}>
+                {weekMessageStats.unsent}명
+              </strong>
+              <span style={{ color: 'var(--text-3)' }}>
+                {' '}
+                (보냄 확인 {weekMessageStats.sent}명)
+              </span>
+            </p>
+            <div className="row" style={{ gap: 6 }}>
+              {filterOnlyUnsent && <span className="pill pill-amber">문자 미발송만</span>}
+              {filterOnlyUnsent && (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={onClearFilters}>
+                  전체 보기
+                </button>
+              )}
+            </div>
+          </div>
+
           {students.length === 0 ? (
             <div className="card empty">
               <span className="empty-icon">
@@ -1131,7 +1674,7 @@ export function TabExamSms(props: TabExamSmsProps) {
               <div className="empty-title">등록된 학생이 없습니다</div>
               <p className="empty-desc">학생 DB에서 명단을 먼저 등록해 주세요.</p>
             </div>
-          ) : visibleStudents.length === 0 ? (
+          ) : smsStudents.length === 0 ? (
             <div className="card empty">
               <div className="empty-title">조건에 맞는 학생이 없습니다</div>
               <p className="empty-desc">필터를 해제하면 전체 학생을 볼 수 있습니다.</p>
@@ -1140,30 +1683,34 @@ export function TabExamSms(props: TabExamSmsProps) {
               </button>
             </div>
           ) : (
-            visibleStudents.map((st) => {
+            smsStudents.map((st) => {
               const sub = examSubmissions.find((s) => s.studentId === st.id);
-              const msg = examMessages.find((m) => m.studentId === st.id);
+              const msg = findWeekMessage(st.id, sub);
               const draftText = draftEdits[st.id] ?? msg?.draftText ?? '';
+              const examLinked = Boolean(sub && (sub.analyses.length > 0 || sub.score !== null));
               const hasHold = sub?.analyses.some(
                 (a) => a.status === 'HOLD_ILLEGIBLE' || a.errorType === '판독 보류'
               );
-              const hasWarning = Boolean(
-                sub && (!sub.frontNameVerified || sub.handwritingWarning) && !sub.warningResolved
-              );
               const isDirty =
-                sub && draftEdits[st.id] !== undefined && draftEdits[st.id] !== (msg?.draftText ?? '');
+                draftEdits[st.id] !== undefined && draftEdits[st.id] !== (msg?.draftText ?? '');
+              const memo1 =
+                weeklyMemos.find((m) => m.studentId === st.id && m.weekKey === selectedWeekKey)?.memo1 ||
+                '';
+              const weakUnits = examLinked ? getWeakUnits(activeExam, sub?.analyses ?? []) : [];
 
               return (
                 <div key={st.id} className="card" data-student-card={st.id}>
                   <div className="card-head" style={{ alignItems: 'center' }}>
-                    <div className="row" style={{ gap: 6 }}>
+                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 15, fontWeight: 700 }}>{st.name}</span>
-                      <span
-                        className="tabular"
-                        style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--blue)' }}
-                      >
-                        {sub?.score !== null && sub?.score !== undefined ? `${sub.score}점` : '미채점'}
-                      </span>
+                      {sub?.score !== null && sub?.score !== undefined && (
+                        <span
+                          className="tabular"
+                          style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--blue)' }}
+                        >
+                          {sub.score}점
+                        </span>
+                      )}
                       <span className="tabular" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
                         {st.parentPhone || '연락처 없음'}
                       </span>
@@ -1174,91 +1721,104 @@ export function TabExamSms(props: TabExamSmsProps) {
                       ) : (
                         <span className="pill">미발송</span>
                       )}
+                      {examLinked ? (
+                        <span className="pill pill-blue">
+                          <Link2 size={12} /> 시험 결과 연동
+                        </span>
+                      ) : activeExam && !sub ? (
+                        <span className="pill">시험지 미제출</span>
+                      ) : activeExam && sub ? (
+                        <span className="pill">분석 전</span>
+                      ) : null}
                       {hasHold && (
                         <span className="pill pill-red">
                           <ShieldAlert size={12} /> 판독 보류
                         </span>
                       )}
-                      {hasWarning && (
-                        <span className="pill pill-amber">
-                          <AlertTriangle size={12} /> 확인 필요
-                        </span>
-                      )}
                     </div>
 
-                    {sub ? (
-                      <button
-                        type="button"
-                        className="btn btn-soft btn-sm sms-ai-run-btn"
-                        onClick={() => handleRunAnalysisAndSms(st.id)}
-                        disabled={runningStudentId === st.id || !activeExam}
-                      >
-                        {runningStudentId === st.id ? (
-                          <>
-                            <RefreshCw size={13} className="spin" /> 분석 중…
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles size={13} /> 분석 · 문자 생성
-                          </>
-                        )}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm sms-ai-run-btn"
-                        onClick={() => {
-                          setUploadStudentId(st.id);
-                          onStepChange(2);
-                        }}
-                      >
-                        <Camera size={13} /> 시험지 올리기
-                      </button>
-                    )}
+                    <button
+                      id={`generate-sms-${st.id}`}
+                      type="button"
+                      className="btn btn-soft btn-sm sms-ai-run-btn"
+                      onClick={() => handleGenerateSms(st.id)}
+                      disabled={runningStudentId === st.id}
+                    >
+                      {runningStudentId === st.id ? (
+                        <>
+                          <RefreshCw size={13} className="spin" /> 생성 중…
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles size={13} /> {msg ? '다시 생성' : '문자 생성'}
+                        </>
+                      )}
+                    </button>
                   </div>
 
                   <div className="card-body stack-md" style={{ paddingTop: 14 }}>
-                    {sub && sub.analyses.length > 0 && (
-                      <div>
-                        <div
-                          style={{
-                            fontSize: 12.5,
-                            fontWeight: 700,
-                            color: 'var(--text-2)',
-                            marginBottom: 4,
-                          }}
-                        >
-                          틀린 문항
+                    {examLinked && sub && (
+                      <div className="linked-box">
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-2)' }}>
+                          시험 결과 자동 연결 · {activeExam?.title}
                         </div>
-                        <div>
-                          {sub.analyses.map((a) => (
-                            <div key={a.questionNumber} className="list-row">
-                              <span
-                                className="tabular"
-                                style={{ fontWeight: 700, minWidth: 30, fontSize: 13 }}
-                              >
-                                {a.questionNumber}번
-                              </span>
-                              <span className={habitPillClass(a.errorType)}>{a.errorType}</span>
-                              <span style={{ color: 'var(--text-2)', flex: 1, fontSize: 13 }}>
-                                {a.causeSummary}
-                              </span>
-                            </div>
-                          ))}
+                        <div style={{ fontSize: 13, color: 'var(--text-2)' }}>
+                          {sub.score !== null ? `${sub.score}점` : '점수 미계산'}
+                          {sub.analyses.filter((a) => !a.isCorrect).length > 0
+                            ? ` · 틀린 문항 ${sub.analyses.filter((a) => !a.isCorrect).length}개`
+                            : sub.score !== null && sub.score >= sub.totalScore
+                              ? ' · 전 문항 정답'
+                              : ''}
                         </div>
+                        {sub.analyses.filter((a) => !a.isCorrect).length > 0 && (
+                          <div style={{ fontSize: 12.5, color: 'var(--text-2)' }}>
+                            {sub.analyses
+                              .filter((a) => !a.isCorrect)
+                              .slice(0, 3)
+                              .map((a) => `${a.questionNumber}번 ${a.errorType}`)
+                              .join(' · ')}
+                            {sub.analyses.filter((a) => !a.isCorrect).length > 3
+                              ? ` 외 ${sub.analyses.filter((a) => !a.isCorrect).length - 3}개`
+                              : ''}
+                          </div>
+                        )}
+                        {weakUnits.length > 0 && (
+                          <div className="weak-unit-row" style={{ marginTop: 2 }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-3)' }}>
+                              취약 단원
+                            </span>
+                            {weakUnits.map((w) => (
+                              <span key={w.unitName} className="pill pill-blue">
+                                {w.unitName} · {w.count}문항
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
+
+                    <div className="memo-ref-line">
+                      메모1:{' '}
+                      {memo1 ? (
+                        <span style={{ color: 'var(--text-2)' }}>{memo1}</span>
+                      ) : (
+                        <span style={{ color: 'var(--text-4)' }}>
+                          이번 주차 메모1 없음 (학생 DB에서 주차별로 적을 수 있습니다)
+                        </span>
+                      )}
+                    </div>
 
                     <div>
                       <div className="row-between" style={{ marginBottom: 6 }}>
                         <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-2)' }}>
                           학부모 문자 초안
                         </span>
-                        {isDirty && sub && (
+                        {isDirty && (
                           <button
+                            id={`save-draft-${st.id}`}
                             type="button"
                             className="btn btn-secondary btn-sm"
-                            onClick={() => handleSaveDraft(sub, st.id, draftText)}
+                            onClick={() => handleSaveDraft(st.id, sub, draftText)}
                             disabled={savingMsgId === st.id}
                           >
                             <Save size={12} /> {savingMsgId === st.id ? '저장 중…' : '초안 저장'}
@@ -1266,9 +1826,10 @@ export function TabExamSms(props: TabExamSmsProps) {
                         )}
                       </div>
                       <AutoGrowTextarea
+                        id={`draft-textarea-${st.id}`}
                         value={draftText}
                         onChange={(v) => setDraftEdits((prev) => ({ ...prev, [st.id]: v }))}
-                        placeholder="'분석 · 문자 생성'을 누르면 강사님 말투로 학부모 문자 초안이 만들어집니다."
+                        placeholder="'문자 생성'을 누르면 강사님 말투로 학부모 문자 초안이 만들어집니다."
                       />
                     </div>
 
@@ -1297,15 +1858,15 @@ export function TabExamSms(props: TabExamSmsProps) {
                         </a>
                       </div>
 
-                      {sub && (
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${msg?.sentConfirmed ? 'btn-success' : 'btn-primary'}`}
-                          onClick={() => handleConfirmSent(sub, st.id, !msg?.sentConfirmed)}
-                        >
-                          <Check size={14} /> {msg?.sentConfirmed ? '보냄 확인됨' : '보냄 확인'}
-                        </button>
-                      )}
+                      <button
+                        id={`confirm-sent-${st.id}`}
+                        type="button"
+                        className={`btn btn-sm ${msg?.sentConfirmed ? 'btn-success' : 'btn-primary'}`}
+                        onClick={() => handleConfirmSent(st.id, sub, !msg?.sentConfirmed)}
+                        disabled={!msg && !draftText.trim()}
+                      >
+                        <Check size={14} /> {msg?.sentConfirmed ? '보냄 확인됨' : '보냄 확인'}
+                      </button>
                     </div>
                   </div>
                 </div>

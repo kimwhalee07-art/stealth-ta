@@ -369,36 +369,61 @@ export async function analyzeSolutionCauses(params: {
  * Step 3-B: 학부모 문자 생성 (Flash-Lite급 모델 사용)
  * - 메모2(강사 비공개)는 파라미터 자체를 받지 않음 (물리 차단)
  * - 외부 API 전송 시 학생 실명·전화번호 익명 치환 후 복원
- * - 시험 결과 + 메모1 + 오늘 진도/숙제/그외를 자연스럽게 반영
+ * - 시험 결과가 연결되면(exam + submission) 점수·오답 분석 + 메모1 + 오늘 진도/숙제/그외를 통합
+ * - 시험이 없거나 시험지·분석이 없는 학생이면 시험 내용을 지어내지 않고
+ *   오늘 진도/숙제/그외 + 그 주차 메모1만으로 수업 안내 문자를 만듦
  */
 export async function generateParentSms(params: {
-  exam: Exam;
+  exam?: Exam | null;
   student: Student; // Student 타입에는 publicMemo(메모1)만 존재
-  submission: ExamSubmission;
-  analyses: QuestionAnalysis[];
-  classAverage: number;
+  submission?: ExamSubmission | null;
+  analyses?: QuestionAnalysis[];
+  classAverage?: number;
   settings: TeacherSettings;
   subject?: SubjectPreset;
+  weekLabel: string;
+  /** 그 주차에 저장된 메모1 (공개·문자 반영용). 다른 주차 메모는 쓰지 않음 */
+  memo1?: string;
   lessonProgress?: string;
   lessonHomework?: string;
   lessonNotes?: string;
 }): Promise<{ draftText: string; usedGemini: boolean; modelUsed: string }> {
   const client = getGeminiClient();
   const { smsOptions, toneSamples, defaultNextHomework } = params.settings;
-  const homework =
-    (params.lessonHomework ?? params.exam.lessonHomework) ||
-    params.exam.nextHomework ||
-    defaultNextHomework;
-  const progress = params.lessonProgress ?? params.exam.lessonProgress ?? '';
-  const notes = params.lessonNotes ?? params.exam.lessonNotes ?? '';
+  const exam = params.exam || null;
+  const submission = params.submission || null;
+  const analyses = params.analyses || [];
+  const examLinked = Boolean(exam && submission);
+  const classAverage = params.classAverage ?? 0;
+  const weekLabel = params.weekLabel || exam?.weekLabel || '';
+  const memo1 = (params.memo1 ?? '').trim();
 
-  const wrongItems = params.analyses.filter((a) => !a.isCorrect);
+  const homework =
+    (params.lessonHomework ?? exam?.lessonHomework ?? '') ||
+    exam?.nextHomework ||
+    defaultNextHomework;
+  const progress = params.lessonProgress ?? exam?.lessonProgress ?? '';
+  const notes = params.lessonNotes ?? exam?.lessonNotes ?? '';
+
+  const wrongItems = examLinked ? analyses.filter((a) => !a.isCorrect) : [];
   const subjectName = getSubjectLabel(params.subject || params.settings.subjectPreset);
   const subjectHint = getSubjectHint(params.subject || params.settings.subjectPreset);
   const modelUsed = GEMINI_MODELS.sms[0];
 
   if (client) {
     const sampleText = toneSamples.filter((s) => s.trim()).join('\n---\n');
+    const examInfoBlock = examLinked && exam && submission
+      ? `- 시험명: ${exam.title} (${exam.weekLabel})
+- 점수: ${submission.score ?? '미채점'}점 / ${submission.totalScore}점 (반 평균: ${classAverage}점)
+- 공개 참고 메모(메모1): ${memo1 || '없음'}
+- 오답 분석: ${JSON.stringify(wrongItems)}`
+      : `- 공개 참고 메모(메모1): ${memo1 || '없음'}`;
+
+    const examRule = examLinked
+      ? `4. [오늘 진도]·[오늘 숙제]·[전달사항]이 입력되어 있으면 세 항목을 하나도 빠뜨리지 말고 학생의 시험 결과·틀린 문항·메모1과 함께 한 편의 자연스러운 문자에 녹여 쓰세요. 특히 [오늘 진도]는 어떤 내용을 배웠는지 한 문장 안에 반드시 포함하세요. 입력이 비어 있는 항목만 언급하지 마세요.`
+      : `4. 이번 주차에는 이 학생의 시험 결과(점수·오답)가 연결되어 있지 않습니다. 점수, 문항 번호, 오답 원인, 등수 같은 시험 관련 내용은 절대 지어내거나 언급하지 마세요.
+5. [오늘 진도]·[오늘 숙제]·[전달사항]이 입력되어 있으면 세 항목을 하나도 빠뜨리지 말고 학생의 공개 참고 메모(메모1)와 함께 한 편의 자연스러운 수업 안내 문자로 녹여 쓰세요. 특히 [오늘 진도]는 어떤 내용을 배웠는지 한 문장 안에 반드시 포함하세요. 입력이 비어 있는 항목만 언급하지 마세요.`;
+
     const rawPrompt = `당신은 한국 중소학원 강사의 말투를 그대로 복제해 학부모 안내 문자를 작성하는 비서입니다.
 과목 지침: ${subjectHint}
 
@@ -407,23 +432,21 @@ export async function generateParentSms(params: {
 2. 판독 보류(HOLD_ILLEGIBLE) 문항은 원인을 추측하지 말고 "직접 확인 후 개별 피드백 예정"으로만 언급하세요.
 3. 강사의 기존 학부모 문자 말투 예시를 참고해 어조·인사말·맺음말을 자연스럽게 맞추세요:
 ${sampleText || '(기본 정중하고 따뜻한 학원 강사 말투)'}
-4. [오늘 진도]·[오늘 숙제]·[전달사항]이 입력되어 있으면 세 항목을 하나도 빠뜨리지 말고 학생의 시험 결과·틀린 문항·메모1과 함께 한 편의 자연스러운 문자에 녹여 쓰세요. 특히 [오늘 진도]는 어떤 내용을 배웠는지 한 문장 안에 반드시 포함하세요. 입력이 비어 있는 항목만 언급하지 마세요.
-5. 문자는 학부모님이 빠르게 읽을 수 있도록 4~7문장으로 간결하게 쓰세요.
+${examRule}
+${examLinked ? '5' : '6'}. 문자는 학부모님이 빠르게 읽을 수 있도록 4~7문장으로 간결하게 쓰세요.
 
 [포함 항목 ON/OFF]
-- 점수 포함: ${smsOptions.includeScore ? 'ON' : 'OFF'}
+- 격려 멘트 포함: ${smsOptions.includeEncouragement ? 'ON' : 'OFF'}
+${examLinked ? `- 점수 포함: ${smsOptions.includeScore ? 'ON' : 'OFF'}
 - 반 평균 비교 포함: ${smsOptions.includeClassAverage ? 'ON' : 'OFF'}
 - 틀린 문항/원인 포함: ${smsOptions.includeWrongItems ? 'ON' : 'OFF'}
-- 다음 수업·숙제 포함: ${smsOptions.includeNextHomework ? 'ON' : 'OFF'}
-- 격려 멘트 포함: ${smsOptions.includeEncouragement ? 'ON' : 'OFF'}
+` : ''}- 다음 수업·숙제 포함: ${smsOptions.includeNextHomework ? 'ON' : 'OFF'}
 
-[학생 및 시험 정보]
+[학생 및 수업 정보]
 - 과목: ${subjectName}
 - 학생명: [[STUDENT_NAME]]
-- 시험명: ${params.exam.title} (${params.exam.weekLabel})
-- 점수: ${params.submission.score ?? '미채점'}점 / ${params.submission.totalScore}점 (반 평균: ${params.classAverage}점)
-- 공개 참고 메모(메모1): ${params.student.publicMemo || '없음'}
-- 오답 분석: ${JSON.stringify(wrongItems)}
+- 주차: ${weekLabel}
+${examInfoBlock}
 
 [이번 수업 전달사항]
 - 오늘 진도: ${progress || '(입력 없음)'}
@@ -449,28 +472,35 @@ ${sampleText || '(기본 정중하고 따뜻한 학원 강사 말투)'}
   }
 
   // 결정적(Deterministic) 한국어 폴백 문자 생성 (브랜드/워터마크 0)
-  const greeting = toneSamples[0]?.includes('어머니 안녕하세요')
-    ? `어머니 안녕하세요. ${params.student.name} 학생 ${params.exam.weekLabel} 테스트 결과 안내드립니다.`
-    : `안녕하세요 어머니, ${params.student.name} 학생 ${params.exam.weekLabel} 수업 테스트 결과 전달드립니다.`;
+  const casualGreeting = toneSamples[0]?.includes('어머니 안녕하세요');
+  const greeting = examLinked
+    ? casualGreeting
+      ? `어머니 안녕하세요. ${params.student.name} 학생 ${weekLabel} 테스트 결과 안내드립니다.`
+      : `안녕하세요 어머니, ${params.student.name} 학생 ${weekLabel} 수업 테스트 결과 전달드립니다.`
+    : casualGreeting
+      ? `어머니 안녕하세요. ${params.student.name} 학생 ${weekLabel} 수업 안내드립니다.`
+      : `안녕하세요 어머니, ${params.student.name} 학생 ${weekLabel} 수업 안내 전달드립니다.`;
 
   const paragraphs: string[] = [greeting];
 
-  if (smsOptions.includeScore && params.submission.score !== null) {
-    const avgPart = smsOptions.includeClassAverage ? ` (반 평균 ${params.classAverage}점)` : '';
-    paragraphs.push(`이번 시험 점수는 ${params.submission.score}점/${params.submission.totalScore}점입니다.${avgPart}`);
-  }
+  if (examLinked && exam && submission) {
+    if (smsOptions.includeScore && submission.score !== null) {
+      const avgPart = smsOptions.includeClassAverage ? ` (반 평균 ${classAverage}점)` : '';
+      paragraphs.push(`이번 시험 점수는 ${submission.score}점/${submission.totalScore}점입니다.${avgPart}`);
+    }
 
-  if (smsOptions.includeWrongItems) {
-    if (wrongItems.length === 0) {
-      paragraphs.push('전 문항을 실수 없이 정확하게 해결했습니다. 풀이 완성도가 매우 뛰어났습니다.');
-    } else {
-      const summaries = wrongItems.map((w) => {
-        if (w.status === 'HOLD_ILLEGIBLE' || w.errorType === '판독 보류') {
-          return `${w.questionNumber}번은 답안 표기 확인 후 개별 피드백 예정`;
-        }
-        return `${w.questionNumber}번(${w.errorType}: ${w.causeSummary})`;
-      });
-      paragraphs.push(`주요 오답 포인트는 ${summaries.join(', ')}입니다. 수업 중 해당 유형을 다시 점검했습니다.`);
+    if (smsOptions.includeWrongItems) {
+      if (wrongItems.length === 0) {
+        paragraphs.push('전 문항을 실수 없이 정확하게 해결했습니다. 풀이 완성도가 매우 뛰어났습니다.');
+      } else {
+        const summaries = wrongItems.map((w) => {
+          if (w.status === 'HOLD_ILLEGIBLE' || w.errorType === '판독 보류') {
+            return `${w.questionNumber}번은 답안 표기 확인 후 개별 피드백 예정`;
+          }
+          return `${w.questionNumber}번(${w.errorType}: ${w.causeSummary})`;
+        });
+        paragraphs.push(`주요 오답 포인트는 ${summaries.join(', ')}입니다. 수업 중 해당 유형을 다시 점검했습니다.`);
+      }
     }
   }
 
@@ -479,7 +509,11 @@ ${sampleText || '(기본 정중하고 따뜻한 학원 강사 말투)'}
   }
 
   if (smsOptions.includeNextHomework && homework) {
-    paragraphs.push(`다음 수업까지 과제는 ${homework}입니다. 오답 문항 위주로 한 번 더 점검할 수 있게 챙겨주세요.`);
+    paragraphs.push(
+      examLinked
+        ? `다음 수업까지 과제는 ${homework}입니다. 오답 문항 위주로 한 번 더 점검할 수 있게 챙겨주세요.`
+        : `다음 수업까지 과제는 ${homework}입니다. 집에서도 한 번 더 점검할 수 있게 챙겨주세요.`
+    );
   }
 
   if (notes) {
@@ -487,8 +521,14 @@ ${sampleText || '(기본 정중하고 따뜻한 학원 강사 말투)'}
   }
 
   if (smsOptions.includeEncouragement) {
-    const extra = params.student.publicMemo ? ` (${params.student.publicMemo})` : '';
-    paragraphs.push(`꾸준히 집중력을 끌어올리고 있으니 집에서도 따뜻한 격려 부탁드립니다.${extra}`);
+    const extra = memo1 ? ` (${memo1})` : '';
+    paragraphs.push(
+      examLinked
+        ? `꾸준히 집중력을 끌어올리고 있으니 집에서도 따뜻한 격려 부탁드립니다.${extra}`
+        : `수업에 성실하게 참여하고 있습니다. 집에서도 따뜻한 격려 부탁드립니다.${extra}`
+    );
+  } else if (memo1) {
+    paragraphs.push(`참고로 ${memo1}`);
   }
 
   return {

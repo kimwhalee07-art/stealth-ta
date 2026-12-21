@@ -6,6 +6,8 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardPaste,
   ImagePlus,
   Loader2,
@@ -23,6 +25,8 @@ import {
   ExamSubmission,
   ParentMessage,
   Student,
+  WeeklyMemo,
+  WeeklyPrivateMemoRecord,
   WeeklyScoreRecord,
 } from '@/lib/types';
 
@@ -33,11 +37,26 @@ interface TabStudentsProps {
   submissions: ExamSubmission[];
   messages: ParentMessage[];
   scoreHistory: WeeklyScoreRecord[];
+  selectedWeekKey: string;
+  selectedWeekLabel: string;
+  weeklyMemos: WeeklyMemo[];
   initialStudentId?: string;
   classes?: ClassRoom[];
   allStudents?: Student[];
+  onSelectWeek: (weekKey: string) => void;
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
+}
+
+function formatSavedAt(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${mm}.${dd} ${hh}:${mi}`;
 }
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
@@ -74,9 +93,13 @@ export function TabStudents({
   submissions,
   messages,
   scoreHistory,
+  selectedWeekKey,
+  selectedWeekLabel,
+  weeklyMemos,
   initialStudentId,
   classes,
   allStudents,
+  onSelectWeek,
   onRefresh,
   onToast,
 }: TabStudentsProps) {
@@ -98,19 +121,26 @@ export function TabStudents({
   }, [classes, activeClass]);
   const studentPool = allStudents ?? students;
 
-  // 메모 1 (공개) — 서버 값(baseline)과 입력값(draft) 분리
+  // 주차별 메모 1 (공개·문자 반영) — 서버 값(baseline)과 입력값(draft) 분리
   const [publicDraft, setPublicDraft] = useState('');
   const [publicBaseline, setPublicBaseline] = useState('');
   const [publicSaved, setPublicSaved] = useState<SaveState>('idle');
+  const [publicSavedAt, setPublicSavedAt] = useState<string | null>(null);
 
-  // 메모 2 (강사 비공개)
+  // 주차별 메모 2 (강사 비공개) — 전용 API로만 조회/저장
   const [privateDraft, setPrivateDraft] = useState('');
   const [privateBaseline, setPrivateBaseline] = useState('');
   const [privateLoading, setPrivateLoading] = useState(false);
   const [privateSaved, setPrivateSaved] = useState<SaveState>('idle');
+  const [privateSavedAt, setPrivateSavedAt] = useState<string | null>(null);
+  const [allPrivateMemos, setAllPrivateMemos] = useState<WeeklyPrivateMemoRecord[]>([]);
+
+  // 통합 메모 (전체 주차 모아보기)
+  const [integratedOpen, setIntegratedOpen] = useState(false);
 
   const activeStudent = students.find((s) => s.id === selectedStudentId) || students[0] || null;
   const activeStudentIdRef = useRef<string>('');
+  const memoContextRef = useRef('');
   const publicDraftRef = useRef('');
   const publicBaselineRef = useRef('');
 
@@ -123,54 +153,70 @@ export function TabStudents({
     }
   }, [initialStudentId, students]);
 
-  // 학생이 바뀔 때만 입력값 초기화 + 비공개 메모 1회 조회
+  // 학생 또는 주차가 바뀔 때: 해당 주차 메모1 초기화 + 그 주차 메모2·전체 주차 메모2 조회
+  // (편집 중 리프레시로 입력이 날아가지 않도록, 컨텍스트가 같을 때는 다시 덮어쓰지 않음)
   useEffect(() => {
     const st = activeStudent;
     if (!st) return;
+    const ctx = `${st.id}|${selectedWeekKey}`;
     activeStudentIdRef.current = st.id;
+    memoContextRef.current = ctx;
 
-    const pub = st.publicMemo || '';
-    publicDraftRef.current = pub;
-    publicBaselineRef.current = pub;
-    setPublicDraft(pub);
-    setPublicBaseline(pub);
-    setPublicSaved('idle');
+    const memoRecord = weeklyMemos.find(
+      (m) => m.studentId === st.id && m.weekKey === selectedWeekKey
+    );
+    const memo1 = memoRecord?.memo1 || '';
+    publicDraftRef.current = memo1;
+    publicBaselineRef.current = memo1;
+    setPublicDraft(memo1);
+    setPublicBaseline(memo1);
+    setPublicSaved(memoRecord ? 'saved' : 'idle');
+    setPublicSavedAt(memoRecord?.updatedAt ?? null);
 
     setPrivateDraft('');
     setPrivateBaseline('');
     setPrivateSaved('idle');
+    setPrivateSavedAt(null);
     setPrivateLoading(true);
 
     let cancelled = false;
-    fetch(`/api/students/${st.id}/private-memo`, { cache: 'no-store' })
+    fetch(
+      `/api/students/${st.id}/private-memo?weekKey=${encodeURIComponent(selectedWeekKey)}`,
+      { cache: 'no-store' }
+    )
       .then((r) => r.json())
       .then((data) => {
-        if (cancelled || activeStudentIdRef.current !== st.id) return;
+        if (cancelled || memoContextRef.current !== ctx) return;
         const priv = data.privateMemo || '';
         setPrivateDraft(priv);
         setPrivateBaseline(priv);
+        setPrivateSaved(data.updatedAt ? 'saved' : 'idle');
+        setPrivateSavedAt(data.updatedAt ?? null);
+        setAllPrivateMemos(Array.isArray(data.all) ? data.all : []);
       })
       .catch(() => {
-        if (cancelled || activeStudentIdRef.current !== st.id) return;
+        if (cancelled || memoContextRef.current !== ctx) return;
         setPrivateDraft('');
         setPrivateBaseline('');
       })
       .finally(() => {
-        if (!cancelled && activeStudentIdRef.current === st.id) setPrivateLoading(false);
+        if (!cancelled && memoContextRef.current === ctx) setPrivateLoading(false);
       });
 
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeStudent?.id]);
+  }, [activeStudent?.id, selectedWeekKey]);
 
-  // 서버에서 공개 메모가 갱신돼도, 사용자가 편집 중(dirty)이 아니면 그대로 동기화만 유지
+  // 서버의 주차별 메모1이 갱신돼도, 사용자가 편집 중(dirty)이 아니면 그대로 동기화만 유지
   useEffect(() => {
     if (!activeStudent) return;
-    if (activeStudentIdRef.current !== activeStudent.id) return;
+    if (memoContextRef.current !== `${activeStudent.id}|${selectedWeekKey}`) return;
     if (publicDraftRef.current !== publicBaselineRef.current) return; // 편집 중이면 건드리지 않음
-    const serverVal = activeStudent.publicMemo || '';
+    const serverVal =
+      weeklyMemos.find((m) => m.studentId === activeStudent.id && m.weekKey === selectedWeekKey)
+        ?.memo1 || '';
     if (serverVal !== publicBaselineRef.current) {
       publicDraftRef.current = serverVal;
       publicBaselineRef.current = serverVal;
@@ -178,7 +224,7 @@ export function TabStudents({
       setPublicBaseline(serverVal);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeStudent?.publicMemo]);
+  }, [weeklyMemos, activeStudent?.id, selectedWeekKey]);
 
   const parsedBulkRows = useMemo(() => parseBulkStudentLines(bulkText), [bulkText]);
 
@@ -204,6 +250,46 @@ export function TabStudents({
 
   const publicDirty = publicDraft !== publicBaseline;
   const privateDirty = privateDraft !== privateBaseline;
+
+  // 통합 메모: 이 학생의 모든 주차 메모 1·메모 2를 최신 주차순으로 합쳐 보여줌
+  const integratedWeeks = useMemo(() => {
+    if (!activeStudent) return [];
+    const map = new Map<
+      string,
+      { weekKey: string; weekLabel: string; memo1: string; memo2: string; updatedAt: string }
+    >();
+    for (const m of weeklyMemos) {
+      if (m.studentId !== activeStudent.id) continue;
+      const cur = map.get(m.weekKey) || {
+        weekKey: m.weekKey,
+        weekLabel: m.weekLabel || m.weekKey,
+        memo1: '',
+        memo2: '',
+        updatedAt: '',
+      };
+      cur.memo1 = m.memo1;
+      if (m.weekLabel) cur.weekLabel = m.weekLabel;
+      if (!cur.updatedAt || m.updatedAt > cur.updatedAt) cur.updatedAt = m.updatedAt;
+      map.set(m.weekKey, cur);
+    }
+    for (const p of allPrivateMemos) {
+      if (p.studentId !== activeStudent.id) continue;
+      const cur = map.get(p.weekKey) || {
+        weekKey: p.weekKey,
+        weekLabel: p.weekLabel || p.weekKey,
+        memo1: '',
+        memo2: '',
+        updatedAt: '',
+      };
+      cur.memo2 = p.memo2;
+      if (p.weekLabel) cur.weekLabel = p.weekLabel;
+      if (!cur.updatedAt || p.updatedAt > cur.updatedAt) cur.updatedAt = p.updatedAt;
+      map.set(p.weekKey, cur);
+    }
+    return Array.from(map.values())
+      .filter((w) => w.memo1.trim() || w.memo2.trim())
+      .sort((a, b) => (a.weekKey < b.weekKey ? 1 : -1));
+  }, [activeStudent, weeklyMemos, allPrivateMemos]);
 
   function findClassStudents(targetClassId: string): Student[] {
     return studentPool.filter((s) => s.classId === targetClassId);
@@ -423,22 +509,29 @@ export function TabStudents({
     if (!activeStudent) return;
     const value = publicDraft;
     const studentId = activeStudent.id;
+    const weekKey = selectedWeekKey;
+    const ctx = `${studentId}|${weekKey}`;
     setPublicSaved('saving');
     try {
-      const res = await fetch('/api/students', {
-        method: 'PATCH',
+      const res = await fetch(`/api/students/${studentId}/weekly-memo`, {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentId, publicMemo: value }),
+        body: JSON.stringify({ weekKey, weekLabel: selectedWeekLabel, memo1: value }),
       });
       if (!res.ok) {
         setPublicSaved('error');
         onToast('메모를 저장하지 못했습니다.');
         return;
       }
-      setPublicBaseline(value);
-      publicBaselineRef.current = value;
-      setPublicSaved('saved');
-      onToast('메모 1을 저장했습니다.');
+      const data = await res.json().catch(() => null);
+      const savedAt = data?.memo?.updatedAt || new Date().toISOString();
+      if (memoContextRef.current === ctx) {
+        publicBaselineRef.current = value;
+        setPublicBaseline(value);
+        setPublicSaved('saved');
+        setPublicSavedAt(savedAt);
+      }
+      onToast(`${selectedWeekLabel} 메모 1을 저장했습니다.`);
       await onRefresh();
     } catch {
       setPublicSaved('error');
@@ -450,21 +543,39 @@ export function TabStudents({
     if (!activeStudent) return;
     const value = privateDraft;
     const studentId = activeStudent.id;
+    const weekKey = selectedWeekKey;
+    const ctx = `${studentId}|${weekKey}`;
     setPrivateSaved('saving');
     try {
       const res = await fetch(`/api/students/${studentId}/private-memo`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ privateMemo: value }),
+        body: JSON.stringify({
+          privateMemo: value,
+          weekKey,
+          weekLabel: selectedWeekLabel,
+        }),
       });
       if (!res.ok) {
         setPrivateSaved('error');
         onToast('메모를 저장하지 못했습니다.');
         return;
       }
-      setPrivateBaseline(value);
-      setPrivateSaved('saved');
-      onToast('메모 2를 저장했습니다.');
+      const data = await res.json().catch(() => null);
+      const savedAt = data?.updatedAt || new Date().toISOString();
+      if (memoContextRef.current === ctx) {
+        setPrivateBaseline(value);
+        setPrivateSaved('saved');
+        setPrivateSavedAt(savedAt);
+        setAllPrivateMemos((prev) => {
+          const rest = prev.filter((m) => m.weekKey !== weekKey);
+          return [
+            ...rest,
+            { studentId, weekKey, weekLabel: selectedWeekLabel, memo2: value, updatedAt: savedAt },
+          ];
+        });
+      }
+      onToast(`${selectedWeekLabel} 메모 2를 저장했습니다.`);
     } catch {
       setPrivateSaved('error');
       onToast('메모를 저장하지 못했습니다.');
@@ -509,7 +620,7 @@ export function TabStudents({
       <div className="page-head" style={{ marginBottom: 0 }}>
         <div>
           <h1 className="page-title">{activeClass.name} 학생</h1>
-          <p className="page-sub">등록 학생 {students.length}명 · 학생별 메모와 성적을 관리합니다.</p>
+          <p className="page-sub">등록 학생 {students.length}명 · {selectedWeekLabel} 기준 주차별 메모와 성적을 관리합니다.</p>
         </div>
         <div className="page-head-actions">
           <button
@@ -727,14 +838,22 @@ export function TabStudents({
                 )}
               </div>
 
-              {/* 메모 1 / 메모 2 */}
+              {/* 주차별 메모 1 / 메모 2 */}
+              <div id="weekly-memo-section" className="memo-week-head">
+                <span className="pill pill-blue">{selectedWeekLabel}</span>
+                <span style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
+                  이 주차 전용 메모입니다. 저장을 누르면 이 주차에 고정되고, 언제든 다시 수정해 저장할 수 있습니다.
+                </span>
+              </div>
               <div className="grid-2">
                 <div className="card card-pad stack-sm">
                   <div className="row-between">
                     <h3 className="card-title">메모 1</h3>
                     <span className="pill pill-blue">문자에 반영</span>
                   </div>
-                  <p className="card-sub">학부모 문자에 참고할 학습 태도와 보완 포인트입니다.</p>
+                  <p className="card-sub">
+                    {selectedWeekLabel} 학부모 문자에 참고할 학습 태도와 보완 포인트입니다.
+                  </p>
                   <textarea
                     id="public-memo-textarea"
                     className="textarea"
@@ -748,16 +867,23 @@ export function TabStudents({
                     placeholder="예: 서술형 풀이 정리가 꼼꼼함. 시간 배분 연습이 필요합니다."
                   />
                   <div className="row-between">
-                    <span style={{ fontSize: 12 }} className={publicSaved === 'saved' ? 'saved-flag' : 'dirty-flag'}>
+                    <span
+                      id="public-memo-status"
+                      style={{ fontSize: 12 }}
+                      className={publicSaved === 'saved' ? 'saved-flag' : 'dirty-flag'}
+                    >
                       {publicSaved === 'saving' && '저장 중…'}
                       {publicSaved === 'saved' && (
                         <>
                           <Check size={13} /> 저장됨
+                          {publicSavedAt ? ` · ${formatSavedAt(publicSavedAt)}` : ''}
                         </>
                       )}
                       {publicSaved === 'error' && (
                         <span style={{ color: 'var(--red)' }}>저장 실패</span>
                       )}
+                      {publicSaved === 'idle' &&
+                        (publicDirty ? '수정됨 · [메모 저장]을 누르면 이 주차에 고정됩니다' : '')}
                     </span>
                     <button
                       id="save-public-memo-btn"
@@ -773,12 +899,17 @@ export function TabStudents({
 
                 <div className="card card-pad stack-sm">
                   <div className="row-between">
-                    <h3 className="card-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <h3
+                      className="card-title"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                    >
                       <Lock size={14} color="var(--text-3)" /> 메모 2
                     </h3>
                     <span className="pill">강사만 보기</span>
                   </div>
-                  <p className="card-sub">강사님이 혼자 보는 메모입니다. 학부모 문자에는 들어가지 않습니다.</p>
+                  <p className="card-sub">
+                    {selectedWeekLabel} 강사님이 혼자 보는 메모입니다. 학부모 문자에는 들어가지 않습니다.
+                  </p>
                   <textarea
                     id="private-memo-textarea"
                     className="textarea"
@@ -792,16 +923,23 @@ export function TabStudents({
                     placeholder={privateLoading ? '불러오는 중…' : '예: 점수에 민감한 편이라 보완 포인트 위주로 안내.'}
                   />
                   <div className="row-between">
-                    <span style={{ fontSize: 12 }} className={privateSaved === 'saved' ? 'saved-flag' : 'dirty-flag'}>
+                    <span
+                      id="private-memo-status"
+                      style={{ fontSize: 12 }}
+                      className={privateSaved === 'saved' ? 'saved-flag' : 'dirty-flag'}
+                    >
                       {privateSaved === 'saving' && '저장 중…'}
                       {privateSaved === 'saved' && (
                         <>
                           <Check size={13} /> 저장됨
+                          {privateSavedAt ? ` · ${formatSavedAt(privateSavedAt)}` : ''}
                         </>
                       )}
                       {privateSaved === 'error' && (
                         <span style={{ color: 'var(--red)' }}>저장 실패</span>
                       )}
+                      {privateSaved === 'idle' &&
+                        (privateDirty ? '수정됨 · [메모 저장]을 누르면 이 주차에 고정됩니다' : '')}
                     </span>
                     <button
                       id="save-private-memo-btn"
@@ -814,6 +952,100 @@ export function TabStudents({
                     </button>
                   </div>
                 </div>
+              </div>
+
+              {/* 통합 메모 (전체 주차 모아보기) */}
+              <div className="card card-pad stack-sm" id="integrated-memo-card">
+                <div className="row-between" style={{ alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <h3 className="card-title">통합 메모 (전체 주차 모아보기)</h3>
+                    <p className="card-sub" style={{ marginBottom: 0 }}>
+                      {activeStudent.name} 학생의 모든 주차별 메모 1·메모 2를 최신 주차순으로 모아 봅니다. 주차를
+                      골라 바로 그 주차 메모를 수정할 수 있습니다.
+                    </p>
+                  </div>
+                  <button
+                    id="toggle-integrated-memo-btn"
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    aria-expanded={integratedOpen}
+                    onClick={() => setIntegratedOpen((v) => !v)}
+                  >
+                    {integratedOpen ? (
+                      <>
+                        <ChevronUp size={14} /> 접기
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown size={14} /> 통합 메모 보기 ({integratedWeeks.length}주차)
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {integratedOpen && (
+                  <div className="stack-sm" id="integrated-memo-panel">
+                    {integratedWeeks.length === 0 ? (
+                      <div style={{ fontSize: 13, color: 'var(--text-3)' }}>
+                        아직 저장된 주차별 메모가 없습니다.
+                      </div>
+                    ) : (
+                      integratedWeeks.map((w) => (
+                        <div
+                          key={w.weekKey}
+                          className={`integrated-memo-row ${w.weekKey === selectedWeekKey ? 'current' : ''}`}
+                          data-integrated-week={w.weekKey}
+                        >
+                          <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 700, fontSize: 13.5 }}>{w.weekLabel}</span>
+                              {w.weekKey === selectedWeekKey && (
+                                <span className="pill pill-blue">지금 보는 주차</span>
+                              )}
+                              {w.updatedAt && (
+                                <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
+                                  최근 저장 {formatSavedAt(w.updatedAt)}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              id={`goto-week-${w.weekKey}`}
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => {
+                                onSelectWeek(w.weekKey);
+                                requestAnimationFrame(() => {
+                                  document.getElementById('weekly-memo-section')?.scrollIntoView({
+                                    behavior: 'smooth',
+                                    block: 'start',
+                                  });
+                                });
+                              }}
+                            >
+                              {w.weekKey === selectedWeekKey ? '이 주차 메모 수정' : '이 주차로 이동해 수정'}
+                            </button>
+                          </div>
+                          <div className="integrated-memo-grid">
+                            <div>
+                              <div className="integrated-memo-label">메모 1 · 문자 반영</div>
+                              <div className="integrated-memo-text">
+                                {w.memo1.trim() || '기록 없음'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="integrated-memo-label">
+                                <Lock size={11} /> 메모 2 · 강사만 보기
+                              </div>
+                              <div className="integrated-memo-text">
+                                {w.memo2.trim() || '기록 없음'}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* 시험지 사진 */}
@@ -878,13 +1110,18 @@ export function TabStudents({
                 ) : (
                   <div>
                     {studentMessages.map((m) => {
-                      const ex = exams.find((e) => e.id === m.examId);
+                      const ex = exams.find((e) => e.id === m.examId) || exams.find((e) => e.weekKey === m.weekKey);
                       const sub = studentSubmissions.find((s) => s.id === m.submissionId);
                       return (
                         <div key={m.id} className="list-row" style={{ flexDirection: 'column', gap: 6 }}>
                           <div className="row-between" style={{ width: '100%' }}>
                             <span style={{ fontWeight: 700, fontSize: 13 }}>
-                              {ex?.title || '시험'} · {sub?.score ?? '-'}점
+                              {ex?.title || '수업 안내 문자'}
+                              {sub
+                                ? ` · ${sub.score ?? '-'}점`
+                                : m.weekKey
+                                  ? ` · ${m.weekKey}`
+                                  : ''}
                             </span>
                             <span className={`pill ${m.sentConfirmed ? 'pill-green' : ''}`}>
                               {m.sentConfirmed ? '보냄 확인' : '초안'}
