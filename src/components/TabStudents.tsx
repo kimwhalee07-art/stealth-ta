@@ -387,7 +387,6 @@ export function TabStudents({
         registeredCount: selected.length,
         registeredClassName,
       });
-      onToast(`${selected.length}명을 등록했습니다.`);
     } catch {
       setRosterModal({
         ...rosterModal,
