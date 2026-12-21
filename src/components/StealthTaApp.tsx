@@ -404,6 +404,8 @@ export function StealthTaApp() {
           <TabStudents
             activeClass={activeClass}
             students={classStudents}
+            classes={workspace.classes}
+            allStudents={workspace.students}
             exams={classExams}
             submissions={workspace.submissions}
             messages={workspace.messages}
