@@ -4,9 +4,13 @@ import { setSessionCookie } from '@/lib/auth';
 import { registerTeacherAccount } from '@/lib/store';
 
 export async function POST(req: Request) {
-  const parsed = await safeReadJson<{ email?: string; password?: string }>(req);
+  const parsed = await safeReadJson<{ email?: string; password?: string; passwordConfirm?: string }>(req);
   if (parsed.errorResponse) return parsed.errorResponse;
   const body = parsed.data;
+
+  if (body.passwordConfirm !== undefined && body.passwordConfirm !== body.password) {
+    return NextResponse.json({ error: '비밀번호가 서로 일치하지 않습니다.' }, { status: 400 });
+  }
 
   try {
     const result = await registerTeacherAccount(body.email || '', body.password || '');

@@ -1332,6 +1332,26 @@ input.roster-file-input[type='file'] {
   font-size: 12.5px;
 }
 
+.field-error {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--red);
+  line-height: 1.45;
+}
+
+.info-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--blue-soft);
+  border: 1px solid var(--blue-border);
+  color: #1e40af;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
 /* ==================== Toast ==================== */
 
 .toast {
