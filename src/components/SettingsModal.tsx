@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Save, X } from 'lucide-react';
+import { LogOut, Save, X } from 'lucide-react';
 import { SmsOptions, SUBJECT_PRESETS, TeacherSettings } from '@/lib/types';
 
 interface SettingsModalProps {
   settings: TeacherSettings;
   onClose: () => void;
   onSave: (next: Partial<TeacherSettings>) => Promise<void>;
+  onLogout?: () => void;
 }
 
 const CUSTOM_SUBJECT = '__custom__';
@@ -20,7 +21,7 @@ const SMS_OPTION_ITEMS: Array<{ key: keyof SmsOptions; label: string; desc: stri
   { key: 'includeClassAverage', label: '반 평균 함께 표기', desc: '점수 옆에 반 평균을 덧붙입니다.' },
 ];
 
-export function SettingsModal({ settings, onClose, onSave }: SettingsModalProps) {
+export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsModalProps) {
   const [samples, setSamples] = useState<string[]>([
     settings.toneSamples[0] || '',
     settings.toneSamples[1] || '',
@@ -199,6 +200,31 @@ export function SettingsModal({ settings, onClose, onSave }: SettingsModalProps)
                 </label>
               )}
             </section>
+
+            {onLogout && (
+              <>
+                <hr className="divider" />
+                <section className="settings-account">
+                  <h3 className="section-title" style={{ marginBottom: 4 }}>
+                    계정
+                  </h3>
+                  <p className="card-sub" style={{ marginBottom: 10 }}>
+                    이 기기에서 로그아웃합니다. 등록한 학생 정보는 그대로 남습니다.
+                  </p>
+                  <button
+                    id="settings-logout-btn"
+                    type="button"
+                    className="btn btn-danger btn-block"
+                    onClick={() => {
+                      onClose();
+                      onLogout();
+                    }}
+                  >
+                    <LogOut size={15} /> 로그아웃
+                  </button>
+                </section>
+              </>
+            )}
           </div>
 
           <div className="modal-foot">

@@ -65,6 +65,8 @@ body {
   font-size: 14px;
   line-height: 1.5;
   letter-spacing: -0.011em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
@@ -470,6 +472,7 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
 }
 
 .link-btn:hover {
@@ -1567,6 +1570,7 @@ input.roster-file-input[type='file'] {
     height: auto;
     padding: 8px 14px 10px;
     flex-wrap: wrap;
+    justify-content: space-between;
     gap: 8px;
   }
 
@@ -1577,6 +1581,10 @@ input.roster-file-input[type='file'] {
   .topbar-actions {
     order: 2;
     margin-left: auto;
+  }
+
+  .topbar-logout-btn {
+    display: none;
   }
 
   .topbar-controls {
@@ -1596,10 +1604,6 @@ input.roster-file-input[type='file'] {
     padding-left: 10px;
   }
 
-  .topbar-actions {
-    margin-left: 0;
-  }
-
   .topbar-badge {
     display: none;
   }
@@ -1609,7 +1613,7 @@ input.roster-file-input[type='file'] {
   }
 
   .main {
-    padding: 16px 14px 92px;
+    padding: 16px 14px 18px;
   }
 
   .page-head {
@@ -1713,7 +1717,7 @@ input.roster-file-input[type='file'] {
   }
 
   .footer {
-    padding: 14px 14px 78px;
+    padding: 12px 14px calc(74px + env(safe-area-inset-bottom, 0px));
   }
 
   .footer-link {

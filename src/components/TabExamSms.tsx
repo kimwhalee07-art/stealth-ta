@@ -948,7 +948,6 @@ export function TabExamSms(props: TabExamSmsProps) {
                   id="exam-sheet-file-input"
                   type="file"
                   accept="image/*"
-                  capture="environment"
                   multiple
                   disabled={uploading || !activeExam}
                   style={{ display: 'none' }}

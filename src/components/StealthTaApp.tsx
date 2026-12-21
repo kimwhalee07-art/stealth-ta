@@ -308,7 +308,7 @@ export function StealthTaApp() {
             <button
               id="topbar-logout-btn"
               type="button"
-              className="btn btn-ghost btn-icon"
+              className="btn btn-ghost btn-icon topbar-logout-btn"
               onClick={handleLogout}
               title="로그아웃"
               aria-label="로그아웃"
@@ -468,6 +468,7 @@ export function StealthTaApp() {
           settings={workspace.settings}
           onClose={() => setShowSettings(false)}
           onSave={handleSaveSettings}
+          onLogout={handleLogout}
         />
       )}
 
