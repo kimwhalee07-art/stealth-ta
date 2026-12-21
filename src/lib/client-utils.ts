@@ -8,13 +8,14 @@ export interface CompressedImageResult {
 
 /**
  * 브라우저 Canvas에서 시험지 사진을 긴 변 1,600px 이상 가독성 기준으로 압축합니다.
- * - 원본이 2,200px 초과 시 긴 변 1,800px(>= 1,600px 보장)으로 리사이즈
+ * - 원본이 2,000px 초과 시 긴 변 1,800px(>= 1,600px 보장)으로 리사이즈
  * - 원본이 1,600px 미만 시 가독성 기준(긴 변 1,600px)으로 보정
+ * - maxLongEdge·quality를 주면 여러 장 업로드 시 용량을 더 줄일 수 있음
  * - maskTopNameRegion 옵션 시 상단 이름 영역(13%)을 자동 마스킹 처리
  */
 export async function compressExamSheetImage(
   file: File,
-  options: { maskTopNameRegion: boolean }
+  options: { maskTopNameRegion: boolean; maxLongEdge?: number; quality?: number }
 ): Promise<CompressedImageResult> {
   const bitmapUrl = URL.createObjectURL(file);
   try {
@@ -29,10 +30,16 @@ export async function compressExamSheetImage(
     const origH = img.naturalHeight || 2133;
     const longEdge = Math.max(origW, origH);
 
-    // 긴 변 최소 1,600px, 최대 2,000px 유지
+    // 긴 변 최소 1,600px, 기본 최대 2,000px 유지 (maxLongEdge 지정 시 그 값으로 제한)
+    const quality = options.quality ?? 0.84;
     let targetLong = longEdge;
-    if (longEdge > 2000) targetLong = 1800;
-    else if (longEdge < 1600) targetLong = 1600;
+    if (options.maxLongEdge && longEdge > options.maxLongEdge) {
+      targetLong = options.maxLongEdge;
+    } else if (!options.maxLongEdge && longEdge > 2000) {
+      targetLong = 1800;
+    } else if (longEdge < 1600) {
+      targetLong = 1600;
+    }
 
     const scale = targetLong / longEdge;
     const widthPx = Math.round(origW * scale);
@@ -57,7 +64,7 @@ export async function compressExamSheetImage(
       ctx.fillText('상단 이름 영역 자동 마스킹 완료', 28, Math.round(maskH * 0.58));
     }
 
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+    const dataUrl = canvas.toDataURL('image/jpeg', quality);
     const base64Length = dataUrl.length - 'data:image/jpeg;base64,'.length;
     const sizeBytes = Math.round((base64Length * 3) / 4);
 

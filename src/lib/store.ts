@@ -16,6 +16,7 @@ import {
   Exam,
   ExamQuestion,
   ExamSubmission,
+  MAX_EXAM_SHEET_PAGES,
   ParentMessage,
   QuestionAnalysis,
   StorageRuntimeStatus,
@@ -1443,6 +1444,13 @@ export async function upsertSubmissionMeta(
   return sub;
 }
 
+export class PageLimitExceededError extends Error {
+  constructor() {
+    super(`시험지 사진은 최대 ${MAX_EXAM_SHEET_PAGES}장까지 올릴 수 있습니다.`);
+    this.name = 'PageLimitExceededError';
+  }
+}
+
 export async function addSubmissionPage(
   teacherId: string,
   params: {
@@ -1467,6 +1475,9 @@ export async function addSubmissionPage(
     handwritingWarning: params.handwritingWarning,
     handwritingWarningReason: params.handwritingWarningReason,
   });
+  if (sub.pages.length >= MAX_EXAM_SHEET_PAGES) {
+    throw new PageLimitExceededError();
+  }
 
   const pageId = crypto.randomUUID();
   const uploadedAt = new Date().toISOString();
@@ -1560,7 +1571,7 @@ export async function getSignedPageUrl(
 }
 
 /**
- * 서버 내부용: 보관 중인 시험지 페이지 이미지를 base64 data URL로 읽어옵니다 (최대 3장).
+ * 서버 내부용: 보관 중인 시험지 페이지 이미지를 base64 data URL로 읽어옵니다 (최대 15장).
  * 풀이 원인 분석 시 강사가 올린 답안지 사진을 AI에 전달하기 위해 사용합니다.
  */
 export async function getPageImagesBase64(
@@ -1568,7 +1579,8 @@ export async function getPageImagesBase64(
   pages: SubmissionPage[]
 ): Promise<string[]> {
   const out: string[] = [];
-  const targets = pages.slice(0, 3);
+  const ordered = [...pages].sort((a, b) => a.pageNumber - b.pageNumber);
+  const targets = ordered.slice(0, MAX_EXAM_SHEET_PAGES);
   if (targets.length === 0) return out;
   const sb = getSupabaseAdmin();
   if (sb) {
@@ -1588,7 +1600,9 @@ export async function getPageImagesBase64(
     return out;
   }
   for (const page of targets) {
-    if (page.fallbackDataUrl) out.push(page.fallbackDataUrl);
+    if (page.fallbackDataUrl && /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(page.fallbackDataUrl)) {
+      out.push(page.fallbackDataUrl);
+    }
   }
   return out;
 }

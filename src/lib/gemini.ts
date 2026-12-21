@@ -5,6 +5,7 @@ import {
   Exam,
   ExamQuestion,
   ExamSubmission,
+  MAX_EXAM_SHEET_PAGES,
   QuestionAnalysis,
   Student,
   SubjectPreset,
@@ -304,6 +305,16 @@ export async function analyzeSolutionCauses(params: {
   const subjectHint = getSubjectHint(params.subject);
 
   if (client) {
+    // base64 JPEG/PNG/WebP 이미지만 첨부 (형식이 맞지 않는 항목은 건너뜀)
+    const attachedPages = (params.pageImagesBase64 || [])
+      .slice(0, MAX_EXAM_SHEET_PAGES)
+      .map((img) => {
+        const m = /^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/i.exec(img.trim());
+        if (!m) return null;
+        const ext = m[1].toLowerCase();
+        return { mimeType: ext === 'jpg' ? 'image/jpeg' : `image/${ext}`, data: m[2] };
+      })
+      .filter((x): x is { mimeType: string; data: string } => Boolean(x));
     const rawPrompt = `당신은 중소학원 강사를 보조하는 채점·오답 원인 분석기입니다.
 학생 [[STUDENT_NAME]]의 시험(${params.exam.title}) 문항 정보와 답안 기록을 바탕으로 틀린 문항의 원인을 분석하세요.
 과목 지침: ${subjectHint}
@@ -314,6 +325,7 @@ export async function analyzeSolutionCauses(params: {
 3. 이미 정답으로 표시된 문항은 errorType="정답", isCorrect=true 로 유지하세요.
 4. 문항 정보: ${JSON.stringify(params.exam.questions)}
 5. 현재 채점/오답 입력: ${JSON.stringify(params.existingAnalyses)}
+6. 첨부된 사진은 이 학생의 답안지 1쪽부터 순서대로 총 ${attachedPages.length}장입니다. 앞쪽 몇 장만 보지 말고 첨부된 모든 쪽을 끝까지 확인해 전체 문항을 분석하세요. 문항이 여러 쪽에 걸쳐 있거나 뒷쪽에 이어지는 경우에도 빠뜨리지 마세요.
 
 순수 JSON 배열만 출력하세요:
 [{"questionNumber":1,"studentAnswer":"","isCorrect":false,"errorType":"개념 부족","causeSummary":"","status":"ANALYZED"}]`;
@@ -325,11 +337,8 @@ export async function analyzeSolutionCauses(params: {
     );
 
     const parts: GenParts = [{ text: anonymizedText }];
-    for (const img of (params.pageImagesBase64 || []).slice(0, 3)) {
-      const cleaned = img.replace(/^data:image\/\w+;base64,/, '');
-      if (cleaned) {
-        parts.push({ inlineData: { mimeType: 'image/jpeg', data: cleaned } });
-      }
+    for (const img of attachedPages) {
+      parts.push({ inlineData: img });
     }
 
     const result = await generateTextWithFallback(client, GEMINI_MODELS.analysis, parts);
@@ -400,8 +409,8 @@ export async function generateParentSms(params: {
 
   const homework =
     (params.lessonHomework ?? exam?.lessonHomework ?? '') ||
-    exam?.nextHomework ||
-    defaultNextHomework;
+    defaultNextHomework ||
+    exam?.nextHomework;
   const progress = params.lessonProgress ?? exam?.lessonProgress ?? '';
   const notes = params.lessonNotes ?? exam?.lessonNotes ?? '';
 

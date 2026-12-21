@@ -555,6 +555,32 @@ a {
   color: var(--text-4);
 }
 
+/* 문자 탭 기본 숙제 문구 보조 입력줄 */
+.default-homework-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-3);
+  min-width: 0;
+}
+
+.default-homework-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .default-homework-status {
+    min-height: 44px;
+  }
+}
+
 /* Toggle switch (pill) */
 .toggle {
   position: relative;

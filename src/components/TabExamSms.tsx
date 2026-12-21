@@ -27,6 +27,7 @@ import {
   Exam,
   ExamQuestion,
   ExamSubmission,
+  MAX_EXAM_SHEET_PAGES,
   ParentMessage,
   QuestionAnalysis,
   QuestionDifficulty,
@@ -145,6 +146,7 @@ export function TabExamSms(props: TabExamSmsProps) {
     messages,
     weekNotes,
     weeklyMemos,
+    settings,
     selectedExamId,
     section,
     selectedWeekKey,
@@ -197,6 +199,15 @@ export function TabExamSms(props: TabExamSmsProps) {
   const weekKeyRef = useRef(selectedWeekKey);
   const weekLabelRef = useRef(selectedWeekLabel);
 
+  // ---------- 기본 숙제 문구 (문자 탭에서 바로 설정·저장) ----------
+  const [defaultHomework, setDefaultHomework] = useState(settings.defaultNextHomework || '');
+  const [defaultHomeworkStatus, setDefaultHomeworkStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const defaultHomeworkRef = useRef(settings.defaultNextHomework || '');
+  const defaultHomeworkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const defaultHomeworkSavingRef = useRef(false);
+  const defaultHomeworkPendingRef = useRef(false);
+  const savedDefaultHomeworkRef = useRef(settings.defaultNextHomework || '');
+
   const lessonScopeKey = activeClass ? `${activeClass.id}|${selectedWeekKey}` : '';
 
   useEffect(() => {
@@ -242,6 +253,22 @@ export function TabExamSms(props: TabExamSmsProps) {
     if (lessonTimer.current) clearTimeout(lessonTimer.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lessonScopeKey, activeClass]);
+
+  // 서버의 기본 숙제 문구가 바뀌면(저장 후 새로고침 등) 편집 중이 아닐 때만 입력값을 맞춤
+  useEffect(() => {
+    const incoming = settings.defaultNextHomework || '';
+    if (defaultHomeworkRef.current === savedDefaultHomeworkRef.current) {
+      defaultHomeworkRef.current = incoming;
+      setDefaultHomework(incoming);
+    }
+    savedDefaultHomeworkRef.current = incoming;
+  }, [settings.defaultNextHomework]);
+
+  useEffect(() => {
+    return () => {
+      if (defaultHomeworkTimer.current) clearTimeout(defaultHomeworkTimer.current);
+    };
+  }, []);
 
   const questionsToShow = editingQuestions ?? activeExam?.questions ?? [];
 
@@ -353,6 +380,54 @@ export function TabExamSms(props: TabExamSmsProps) {
     if (lessonTimer.current) clearTimeout(lessonTimer.current);
     lessonTimer.current = setTimeout(() => {
       void persistLesson();
+    }, 600);
+  }
+
+  // ---------- 기본 숙제 문구 저장 (/api/settings defaultNextHomework) ----------
+  async function persistDefaultHomework() {
+    const value = defaultHomeworkRef.current;
+    if (value === savedDefaultHomeworkRef.current) {
+      if (defaultHomeworkRef.current === value) setDefaultHomeworkStatus('saved');
+      return;
+    }
+    if (defaultHomeworkSavingRef.current) {
+      defaultHomeworkPendingRef.current = true;
+      return;
+    }
+    defaultHomeworkSavingRef.current = true;
+    try {
+      setDefaultHomeworkStatus('saving');
+      const res = await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ defaultNextHomework: value }),
+      });
+      if (res.ok) {
+        savedDefaultHomeworkRef.current = value;
+        if (defaultHomeworkRef.current === value) setDefaultHomeworkStatus('saved');
+        await onRefresh();
+      } else {
+        setDefaultHomeworkStatus('idle');
+        onToast('기본 숙제 문구를 저장하지 못했습니다. 다시 시도해 주세요.');
+      }
+    } catch {
+      setDefaultHomeworkStatus('idle');
+    } finally {
+      defaultHomeworkSavingRef.current = false;
+      if (defaultHomeworkPendingRef.current) {
+        defaultHomeworkPendingRef.current = false;
+        void persistDefaultHomework();
+      }
+    }
+  }
+
+  function updateDefaultHomework(value: string) {
+    defaultHomeworkRef.current = value;
+    setDefaultHomework(value);
+    setDefaultHomeworkStatus('idle');
+    if (defaultHomeworkTimer.current) clearTimeout(defaultHomeworkTimer.current);
+    defaultHomeworkTimer.current = setTimeout(() => {
+      void persistDefaultHomework();
     }, 600);
   }
 
@@ -468,16 +543,32 @@ export function TabExamSms(props: TabExamSmsProps) {
       return;
     }
 
-    const picked = Array.from(files).slice(0, 3);
+    const existingSub = examSubmissions.find((s) => s.studentId === targetStudentId);
+    const basePageNum = existingSub ? existingSub.pages.length : 0;
+    const remaining = MAX_EXAM_SHEET_PAGES - basePageNum;
+    if (remaining <= 0) {
+      onToast(`시험지 사진은 최대 ${MAX_EXAM_SHEET_PAGES}장까지 올릴 수 있습니다.`);
+      return;
+    }
+    const allFiles = Array.from(files);
+    const picked = allFiles.slice(0, remaining);
+    if (allFiles.length > remaining) {
+      onToast(
+        `최대 ${MAX_EXAM_SHEET_PAGES}장까지 올릴 수 있어 ${picked.length}장만 추가로 올립니다.`
+      );
+    }
+    // 여러 장(6장 이상)을 한 번에 올릴 때는 전송·분석 부담을 줄이기 위해 1,600px·0.80 품질로 압축
+    const compressOptions =
+      basePageNum + picked.length > 5
+        ? { maskTopNameRegion: maskTopName, maxLongEdge: 1600, quality: 0.8 }
+        : { maskTopNameRegion: maskTopName };
+
     setUploading(true);
     try {
-      const existingSub = examSubmissions.find((s) => s.studentId === targetStudentId);
-      const basePageNum = existingSub ? existingSub.pages.length : 0;
-
       for (let i = 0; i < picked.length; i += 1) {
         const file = picked[i];
         setUploadStatus(`올리는 중 ${i + 1}/${picked.length}…`);
-        const compressed = await compressExamSheetImage(file, { maskTopNameRegion: maskTopName });
+        const compressed = await compressExamSheetImage(file, compressOptions);
         const pageNumber = basePageNum + i + 1;
 
         const res = await fetch('/api/submissions', {
@@ -498,16 +589,23 @@ export function TabExamSms(props: TabExamSmsProps) {
             handwritingWarningReason: !frontNameChecked ? '앞장 이름 확인이 필요합니다.' : '',
           }),
         });
-        if (!res.ok) throw new Error('upload failed');
+        if (!res.ok) {
+          const data = await res.json().catch(() => null);
+          throw new Error(data?.error || 'upload failed');
+        }
         setUploadStatus(
           `완료 ${i + 1}/${picked.length} · ${compressed.widthPx}×${compressed.heightPx} (${formatBytes(compressed.sizeBytes)})`
         );
       }
 
       await onRefresh();
-      onToast(`${picked.length}장을 올렸습니다. 이제 [풀이 분석]을 눌러 주세요.`);
-    } catch {
-      onToast('시험지 사진을 올리지 못했습니다. 다시 시도해 주세요.');
+      onToast(`${picked.length}장을 올렸습니다(총 ${basePageNum + picked.length}장). 이제 [풀이 분석]을 눌러 주세요.`);
+    } catch (err) {
+      onToast(
+        err instanceof Error && err.message !== 'upload failed'
+          ? err.message
+          : '시험지 사진을 올리지 못했습니다. 다시 시도해 주세요.'
+      );
     } finally {
       setUploading(false);
     }
@@ -747,6 +845,11 @@ export function TabExamSms(props: TabExamSmsProps) {
   const analyzedCount = examSubmissions.filter((s) => isAnalyzedSubmission(s)).length;
 
   const showExamSelector = section !== 'sms' && exams.length > 0;
+
+  const uploadTargetStudentId = uploadStudentId || students[0]?.id || '';
+  const uploadTargetSub = examSubmissions.find((s) => s.studentId === uploadTargetStudentId);
+  const uploadPageCount = uploadTargetSub?.pages.length || 0;
+  const uploadLimitReached = uploadPageCount >= MAX_EXAM_SHEET_PAGES;
 
   return (
     <div className="stack-md" data-section={section}>
@@ -1167,7 +1270,8 @@ export function TabExamSms(props: TabExamSmsProps) {
               <div>
                 <h2 className="card-title">시험지 올리기</h2>
                 <p className="card-sub">
-                  학생을 고르고 답안지 사진을 올리세요. 한 번에 최대 3장까지 올릴 수 있습니다.
+                  학생을 고르고 답안지 사진을 올리세요. 한 번에 최대 {MAX_EXAM_SHEET_PAGES}장까지, 학생당
+                  최대 {MAX_EXAM_SHEET_PAGES}장까지 올릴 수 있습니다.
                 </p>
               </div>
 
@@ -1226,23 +1330,28 @@ export function TabExamSms(props: TabExamSmsProps) {
                 </div>
               </div>
 
-              <div className="row" style={{ gap: 10 }}>
+              <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                 <label
                   className="btn btn-primary"
                   style={{
-                    cursor: uploading || !activeExam ? 'not-allowed' : 'pointer',
-                    opacity: uploading ? 0.6 : 1,
+                    cursor:
+                      uploading || !activeExam || uploadLimitReached ? 'not-allowed' : 'pointer',
+                    opacity: uploading || !activeExam || uploadLimitReached ? 0.6 : 1,
                   }}
                 >
                   <Camera size={15} />
-                  {uploading ? '올리는 중…' : '시험지 촬영 · 사진 선택'}
+                  {uploading
+                    ? '올리는 중…'
+                    : uploadLimitReached
+                      ? '최대 장수 도달'
+                      : '시험지 촬영 · 사진 선택'}
                   <input
                     ref={sheetInputRef}
                     id="exam-sheet-file-input"
                     type="file"
                     accept="image/*"
                     multiple
-                    disabled={uploading || !activeExam}
+                    disabled={uploading || !activeExam || uploadLimitReached}
                     style={{ display: 'none' }}
                     onChange={(e) => {
                       const target = pendingUploadStudentRef.current || undefined;
@@ -1252,6 +1361,13 @@ export function TabExamSms(props: TabExamSmsProps) {
                     }}
                   />
                 </label>
+                <span
+                  id="exam-sheet-page-count"
+                  className="tabular"
+                  style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-3)' }}
+                >
+                  현재 {uploadPageCount}장 / 최대 {MAX_EXAM_SHEET_PAGES}장
+                </span>
                 {uploadStatus && (
                   <span style={{ fontSize: 12.5, color: 'var(--blue)', fontWeight: 600 }}>
                     {uploadStatus}
@@ -1594,7 +1710,11 @@ export function TabExamSms(props: TabExamSmsProps) {
                 <input
                   id="lesson-homework-input"
                   className="input"
-                  placeholder="워크북 p.42~48 오답 포함"
+                  placeholder={
+                    defaultHomework.trim()
+                      ? `비워 두면 기본 문구: ${defaultHomework.trim()}`
+                      : '워크북 p.42~48 오답 포함'
+                  }
                   value={lesson.homework}
                   onChange={(e) => updateLesson({ homework: e.target.value })}
                   onBlur={() => {
@@ -1602,6 +1722,11 @@ export function TabExamSms(props: TabExamSmsProps) {
                     void persistLesson();
                   }}
                 />
+                {!lesson.homework.trim() && defaultHomework.trim() && (
+                  <span id="lesson-homework-default-hint" className="field-hint">
+                    오늘 숙제가 비어 있어 기본 숙제 문구가 문자에 적용됩니다.
+                  </span>
+                )}
               </label>
               <label className="field">
                 <span className="field-label">전달사항 (그외)</span>
@@ -1617,6 +1742,52 @@ export function TabExamSms(props: TabExamSmsProps) {
                   }}
                 />
               </label>
+            </div>
+
+            {/* 기본 숙제 문구 — 오늘 숙제가 비어 있을 때 문자에 대신 적용 */}
+            <div className="default-homework-box" id="default-homework-box">
+              <div
+                className="row"
+                style={{ alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}
+              >
+                <label className="field" style={{ flex: '1 1 240px' }}>
+                  <span className="field-label">기본 숙제 문구</span>
+                  <input
+                    id="default-homework-input"
+                    className="input"
+                    placeholder="예: 미적분 워크북 p.64~71 (오답 재풀이 포함)"
+                    value={defaultHomework}
+                    onChange={(e) => updateDefaultHomework(e.target.value)}
+                    onBlur={() => {
+                      if (defaultHomeworkTimer.current) clearTimeout(defaultHomeworkTimer.current);
+                      void persistDefaultHomework();
+                    }}
+                  />
+                </label>
+                <div className="default-homework-status">
+                  {defaultHomeworkStatus === 'saved' && (
+                    <span id="default-homework-saved-flag" className="saved-flag">
+                      <Check size={13} /> 저장됨
+                    </span>
+                  )}
+                  {defaultHomeworkStatus === 'saving' && <span className="dirty-flag">저장 중…</span>}
+                  <button
+                    id="default-homework-save-btn"
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      if (defaultHomeworkTimer.current) clearTimeout(defaultHomeworkTimer.current);
+                      void persistDefaultHomework();
+                    }}
+                    disabled={defaultHomeworkStatus === 'saving'}
+                  >
+                    <Save size={13} /> 기본 문구 저장
+                  </button>
+                </div>
+              </div>
+              <span className="field-hint">
+                ‘오늘 숙제’를 비워 두면 이 문구가 대신 문자에 들어갑니다. 입력하면 자동으로 저장됩니다.
+              </span>
             </div>
           </div>
 

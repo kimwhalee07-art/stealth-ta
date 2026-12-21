@@ -1,3 +1,6 @@
+/** 시험지 사진 업로드·분석 최대 장수 (학생 1명·시험 1개 기준) */
+export const MAX_EXAM_SHEET_PAGES = 15;
+
 export type SubjectPreset = string;
 
 export const SUBJECT_PRESETS: Array<{ id: string; label: string }> = [

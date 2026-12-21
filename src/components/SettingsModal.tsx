@@ -28,7 +28,6 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
     settings.toneSamples[2] || '',
   ]);
   const [smsOptions, setSmsOptions] = useState<SmsOptions>(settings.smsOptions);
-  const [defaultNextHomework, setDefaultNextHomework] = useState(settings.defaultNextHomework || '');
   const [saving, setSaving] = useState(false);
 
   const presetIds = SUBJECT_PRESETS.map((p) => p.id);
@@ -56,7 +55,6 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
         toneSamples: samples,
         smsOptions,
         subjectPreset: subject,
-        defaultNextHomework,
       });
       onClose();
     } finally {
@@ -143,16 +141,6 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
                   </button>
                 ))}
               </div>
-              <label className="field" style={{ marginTop: 14 }}>
-                <span className="field-label">기본 숙제 문구</span>
-                <input
-                  className="input"
-                  value={defaultNextHomework}
-                  onChange={(e) => setDefaultNextHomework(e.target.value)}
-                  placeholder="예: 미적분 워크북 p.64~71 (오답 재풀이 포함)"
-                />
-                <span className="field-hint">‘오늘 숙제’를 비워 두었을 때 대신 쓰입니다.</span>
-              </label>
             </section>
 
             <hr className="divider" />

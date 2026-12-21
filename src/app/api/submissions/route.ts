@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireVerifiedTeacher, safeReadJson } from '@/lib/api-guard';
 import {
   addSubmissionPage,
+  PageLimitExceededError,
   upsertSubmissionMeta,
   verifyExamOwnership,
   verifyStudentOwnership,
@@ -49,20 +50,27 @@ export async function POST(req: Request) {
     if (!body.dataUrl) {
       return NextResponse.json({ error: '이미지 데이터가 비어 있습니다.' }, { status: 400 });
     }
-    const result = await addSubmissionPage(session.teacherId, {
-      examId: body.examId,
-      studentId: body.studentId,
-      pageNumber: body.pageNumber || 1,
-      dataUrl: body.dataUrl,
-      widthPx: body.widthPx || 1600,
-      heightPx: body.heightPx || 2133,
-      sizeBytes: body.sizeBytes || 0,
-      frontNameVerified: body.frontNameVerified ?? true,
-      nameCropMasked: body.nameCropMasked ?? true,
-      handwritingWarning: body.handwritingWarning ?? false,
-      handwritingWarningReason: body.handwritingWarningReason ?? '',
-    });
-    return NextResponse.json({ ok: true, ...result });
+    try {
+      const result = await addSubmissionPage(session.teacherId, {
+        examId: body.examId,
+        studentId: body.studentId,
+        pageNumber: body.pageNumber || 1,
+        dataUrl: body.dataUrl,
+        widthPx: body.widthPx || 1600,
+        heightPx: body.heightPx || 2133,
+        sizeBytes: body.sizeBytes || 0,
+        frontNameVerified: body.frontNameVerified ?? true,
+        nameCropMasked: body.nameCropMasked ?? true,
+        handwritingWarning: body.handwritingWarning ?? false,
+        handwritingWarningReason: body.handwritingWarningReason ?? '',
+      });
+      return NextResponse.json({ ok: true, ...result });
+    } catch (err) {
+      if (err instanceof PageLimitExceededError) {
+        return NextResponse.json({ error: err.message }, { status: 400 });
+      }
+      throw err;
+    }
   }
 
   const submission = await upsertSubmissionMeta(session.teacherId, {
