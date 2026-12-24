@@ -121,7 +121,6 @@ export function TabHome({
       <div className="page-head" style={{ marginBottom: 0 }}>
         <div>
           <h1 className="page-title">{selectedWeekLabel} 운영 현황</h1>
-          <p className="page-sub">보내야 할 문자와 확인이 필요한 시험지를 먼저 처리하세요.</p>
         </div>
         <button id="home-new-exam-btn" type="button" className="btn btn-primary" onClick={onGoNewExam}>
           <Plus size={16} /> 새 시험
@@ -276,7 +275,6 @@ export function TabHome({
               <BookOpen size={20} />
             </span>
             <div className="empty-title">아직 반이 없습니다</div>
-            <p className="empty-desc">첫 반을 만들고 학생 명단을 등록해 보세요.</p>
             <button type="button" className="btn btn-primary" onClick={() => setShowNewClass(true)}>
               <Plus size={15} /> 반 만들기
             </button>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, KeyRound, Layers, Lock } from 'lucide-react';
+import { ArrowLeft, KeyRound, Layers } from 'lucide-react';
 
 export function ResetPasswordForm() {
   const [tokenHash, setTokenHash] = useState<string | null>(null);
@@ -75,7 +75,6 @@ export function ResetPasswordForm() {
             <span className="brand-name">강의 운영</span>
           </div>
           <h1 className="auth-title">비밀번호 다시 설정하기</h1>
-          <p className="auth-sub">새로 사용할 비밀번호를 입력하면 바로 로그인됩니다.</p>
         </div>
 
         <div className="auth-card">
@@ -145,11 +144,6 @@ export function ResetPasswordForm() {
                   </span>
                 )}
               </label>
-
-              <div style={{ display: 'flex', gap: 6, fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.5 }}>
-                <Lock size={13} style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>영어·숫자·특수문자를 모두 사용할 수 있으며, 6자 이상이어야 합니다.</span>
-              </div>
 
               {error && <div className="error-banner">{error}</div>}
 

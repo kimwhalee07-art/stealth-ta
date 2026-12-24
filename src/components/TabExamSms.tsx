@@ -453,7 +453,6 @@ export function TabExamSms(props: TabExamSmsProps) {
           <FileText size={20} />
         </span>
         <div className="empty-title">반을 먼저 만들어 주세요</div>
-        <p className="empty-desc">홈에서 반을 만들면 시험·분석·문자를 시작할 수 있습니다.</p>
       </div>
     );
   }
@@ -1016,11 +1015,6 @@ export function TabExamSms(props: TabExamSmsProps) {
           <form onSubmit={handlePdfUpload} className="card card-pad stack-md">
             <div>
               <h2 className="card-title">시험 등록</h2>
-              <p className="card-sub">
-                {exams.length === 0
-                  ? `${selectedWeekLabel}에 아직 시험이 없습니다. 시험을 보지 않은 주차라면 비워두어도 됩니다.`
-                  : `${selectedWeekLabel} · 시험지나 답지 PDF를 올리면 문항과 정답을 정리합니다.`}
-              </p>
             </div>
 
             <div className="grid-2">
@@ -1091,11 +1085,6 @@ export function TabExamSms(props: TabExamSmsProps) {
                 <h3 className="card-title">
                   {activeExam ? activeExam.title : '등록된 시험'}
                 </h3>
-                <p className="card-sub">
-                  {activeExam
-                    ? `문항 ${questionsToShow.length}개 · PDF를 올리면 자동으로 채워지고, 직접 고치거나 추가할 수 있습니다.`
-                    : '이 주차에 등록된 시험이 없습니다. 시험을 등록하면 문항과 정답이 여기에 정리됩니다.'}
-                </p>
               </div>
               {activeExam && (
                 <div className="row" style={{ gap: 6 }}>
@@ -1157,9 +1146,6 @@ export function TabExamSms(props: TabExamSmsProps) {
                   <FileText size={20} />
                 </span>
                 <div className="empty-title">이번 주차에 등록된 시험이 없습니다</div>
-                <p className="empty-desc" style={{ marginBottom: 0 }}>
-                  시험을 보셨다면 위에서 시험지·답지 PDF로 등록해 주세요.
-                </p>
               </div>
             ) : questionsToShow.length === 0 && editingQuestions === null ? (
               <div className="empty" style={{ padding: '28px 16px 30px' }}>
@@ -1167,9 +1153,6 @@ export function TabExamSms(props: TabExamSmsProps) {
                   <FileText size={20} />
                 </span>
                 <div className="empty-title">아직 문항이 없습니다</div>
-                <p className="empty-desc" style={{ marginBottom: 0 }}>
-                  위에서 PDF를 올리면 문항과 정답이 자동으로 정리됩니다.
-                </p>
               </div>
             ) : (
               <div className="table-wrap">
@@ -1192,7 +1175,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                           colSpan={6}
                           style={{ textAlign: 'center', color: 'var(--text-3)', padding: '28px 12px' }}
                         >
-                          아직 문항이 없습니다. PDF를 올리거나 &lsquo;문항 편집&rsquo;으로 직접 추가해 보세요.
+                          아직 문항이 없습니다.
                         </td>
                       </tr>
                     ) : (
@@ -1329,10 +1312,6 @@ export function TabExamSms(props: TabExamSmsProps) {
               <Sparkles size={20} />
             </span>
             <div className="empty-title">이번 주차에 등록된 시험이 없습니다</div>
-            <p className="empty-desc">
-              시험을 보셨다면 [시험]에서 먼저 등록해 주세요. 시험이 없는 주차에는 [문자]로 바로 학부모
-              문자를 보낼 수 있습니다.
-            </p>
             <div className="empty-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 id="analysis-go-exam-btn"
@@ -1384,10 +1363,6 @@ export function TabExamSms(props: TabExamSmsProps) {
             <div className="card card-pad stack-md" id="analysis-upload-card">
               <div>
                 <h2 className="card-title">시험지 올리기</h2>
-                <p className="card-sub">
-                  학생을 고르고 답안지 사진을 올리세요. 한 번에 최대 {MAX_EXAM_SHEET_PAGES}장까지, 학생당
-                  최대 {MAX_EXAM_SHEET_PAGES}장까지 올릴 수 있습니다.
-                </p>
               </div>
 
               <div className="grid-2">
@@ -1421,9 +1396,6 @@ export function TabExamSms(props: TabExamSmsProps) {
                   >
                     <span className="switch-copy">
                       <span className="switch-label">상단 이름 가림</span>
-                      <span className="switch-desc" style={{ display: 'block' }}>
-                        사진 위쪽 이름 부분을 가려서 저장합니다.
-                      </span>
                     </span>
                     <span className="toggle" aria-hidden="true" />
                   </button>
@@ -1496,9 +1468,6 @@ export function TabExamSms(props: TabExamSmsProps) {
               <div className="card-head">
                 <div>
                   <h3 className="card-title">학생별 제출 · 풀이 분석</h3>
-                  <p className="card-sub">
-                    시험지를 올린 학생은 [풀이 분석]으로 오답 원인과 취약 단원을 확인할 수 있습니다.
-                  </p>
                 </div>
               </div>
               {students.length === 0 ? (
@@ -1515,9 +1484,6 @@ export function TabExamSms(props: TabExamSmsProps) {
                     <div className="empty-title" style={{ fontSize: 13.5 }}>
                       확인이 필요한 학생이 없습니다
                     </div>
-                    <p className="empty-desc" style={{ marginBottom: 0 }}>
-                      전체 보기를 누르면 모든 학생이 표시됩니다.
-                    </p>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={onClearFilters}>
                       전체 보기
                     </button>
@@ -1770,7 +1736,7 @@ export function TabExamSms(props: TabExamSmsProps) {
 
                         {sub && sub.pages.length > 0 && !editing && !analyzed && (
                           <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
-                            아직 풀이 분석을 하지 않았습니다. [풀이 분석]을 눌러 오답 원인을 확인해 보세요.
+                            아직 풀이 분석을 하지 않았습니다.
                           </div>
                         )}
                       </div>
@@ -1789,9 +1755,7 @@ export function TabExamSms(props: TabExamSmsProps) {
             <div className="row-between">
               <div>
                 <h3 className="card-title">이번 수업 전달사항</h3>
-                <p className="card-sub">
-                  {selectedWeekLabel} · 학부모 문자에 함께 담깁니다. 입력하면 자동으로 저장됩니다.
-                </p>
+                <p className="card-sub">{selectedWeekLabel}</p>
               </div>
               {lessonStatus === 'saved' && (
                 <span id="lesson-saved-flag" className="saved-flag">
@@ -1832,11 +1796,6 @@ export function TabExamSms(props: TabExamSmsProps) {
                     void persistLesson();
                   }}
                 />
-                {!lesson.homework.trim() && defaultHomework.trim() && (
-                  <span id="lesson-homework-default-hint" className="field-hint">
-                    오늘 숙제가 비어 있어 기본 숙제 문구가 문자에 적용됩니다.
-                  </span>
-                )}
               </label>
               <label className="field">
                 <span className="field-label">전달사항 (그외)</span>
@@ -1905,9 +1864,6 @@ export function TabExamSms(props: TabExamSmsProps) {
                     </button>
                   </div>
                 </div>
-                <span className="field-hint">
-                  ‘오늘 숙제’를 비워 두면 이 문구가 대신 문자에 들어갑니다. 입력하면 자동으로 저장됩니다.
-                </span>
               </div>
             </details>
           </div>
@@ -1968,10 +1924,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                   <h3 className="card-title">전체 문자 일괄 만들기</h3>
                   <p className="card-sub" style={{ marginBottom: 0 }}>
                     {selectedWeekLabel} · 대상 <strong className="tabular" style={{ color: 'var(--text-2)' }}>{smsStudents.length}명</strong>
-                    {' '}(생성됨 {bulkGeneratedCount}명 · 미생성 {bulkMissingStudents.length}명).
-                    {activeExam
-                      ? ' 시험 점수·분석이 있는 학생은 자동으로 합쳐지고, 없으면 수업 안내만으로 생성됩니다.'
-                      : ' 오늘 진도·숙제·그외와 주차별 메모1이 자동으로 반영됩니다.'}
+                    {' '}(생성됨 {bulkGeneratedCount}명 · 미생성 {bulkMissingStudents.length}명)
                   </p>
                 </div>
 
@@ -2127,7 +2080,6 @@ export function TabExamSms(props: TabExamSmsProps) {
           ) : smsStudents.length === 0 ? (
             <div className="card empty">
               <div className="empty-title">조건에 맞는 학생이 없습니다</div>
-              <p className="empty-desc">필터를 해제하면 전체 학생을 볼 수 있습니다.</p>
               <button type="button" className="btn btn-secondary" onClick={onClearFilters}>
                 전체 보기
               </button>
@@ -2292,7 +2244,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                         <span style={{ color: 'var(--text-2)' }}>{memo1}</span>
                       ) : (
                         <span style={{ color: 'var(--text-4)' }}>
-                          이번 주차 메모1 없음 (학생 DB에서 주차별로 적을 수 있습니다)
+                          이번 주차 메모1 없음
                         </span>
                       )}
                     </div>

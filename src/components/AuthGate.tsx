@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Eye, KeyRound, Layers, Lock, LogIn, MailCheck, UserPlus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, KeyRound, Layers, LogIn, MailCheck, UserPlus } from 'lucide-react';
 
 interface AuthGateProps {
   existingSession: {
@@ -150,7 +150,6 @@ export function AuthGate({ existingSession, onAuthenticated }: AuthGateProps) {
             <span className="brand-name">강의 운영</span>
           </div>
           <h1 className="auth-title">시험 결과와 학부모 문자를 한 곳에서</h1>
-          <p className="auth-sub">시험 등록부터 학부모 문자 초안까지, 강사 혼자 5분이면 끝납니다.</p>
         </div>
 
         <div className="auth-card">
@@ -163,8 +162,7 @@ export function AuthGate({ existingSession, onAuthenticated }: AuthGateProps) {
                 </h2>
               </div>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', lineHeight: 1.6 }}>
-                <strong>{existingSession?.email}</strong> 계정으로 로그인되었습니다. 초대 코드를 입력하면 바로
-                시작할 수 있습니다.
+                <strong>{existingSession?.email}</strong> 계정으로 로그인되었습니다.
               </p>
 
               <label className="field">
@@ -226,10 +224,6 @@ export function AuthGate({ existingSession, onAuthenticated }: AuthGateProps) {
                 </>
               ) : (
                 <>
-                  <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', lineHeight: 1.6 }}>
-                    가입하신 이메일 주소를 입력해 주세요. 새 비밀번호를 설정할 수 있는 링크를 보내드립니다.
-                  </p>
-
                   <label className="field">
                     <span className="field-label">가입 이메일</span>
                     <input
@@ -349,13 +343,6 @@ export function AuthGate({ existingSession, onAuthenticated }: AuthGateProps) {
                 </label>
               )}
 
-              {mode === 'signup' && (
-                <div style={{ display: 'flex', gap: 6, fontSize: 12.5, color: 'var(--text-3)', lineHeight: 1.5 }}>
-                  <Lock size={13} style={{ flexShrink: 0, marginTop: 2 }} />
-                  <span>가입 후 베타 초대 코드를 입력하면 빈 워크스페이스로 시작합니다.</span>
-                </div>
-              )}
-
               {error && <div className="error-banner">{error}</div>}
 
               <button id="auth-submit-btn" type="submit" className="btn btn-primary btn-lg" disabled={busy}>
@@ -367,12 +354,9 @@ export function AuthGate({ existingSession, onAuthenticated }: AuthGateProps) {
 
         <div className="auth-demo">
           <div style={{ flex: 1, minWidth: 180 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--blue)', marginBottom: 3 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--blue)' }}>
               처음이신가요? 예시로 먼저 보기
             </div>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.5 }}>
-              고2 미적분반 · 학생 5명 · 8문항 시험 예시로 바로 체험합니다.
-            </p>
           </div>
           <button
             id="demo-preview-btn"

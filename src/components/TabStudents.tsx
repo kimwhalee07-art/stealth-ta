@@ -610,7 +610,6 @@ export function TabStudents({
           <UserPlus size={20} />
         </span>
         <div className="empty-title">반을 먼저 만들어 주세요</div>
-        <p className="empty-desc">홈에서 반을 만들면 학생 명단을 등록할 수 있습니다.</p>
       </div>
     );
   }
@@ -620,7 +619,6 @@ export function TabStudents({
       <div className="page-head" style={{ marginBottom: 0 }}>
         <div>
           <h1 className="page-title">{activeClass.name} 학생</h1>
-          <p className="page-sub">등록 학생 {students.length}명 · {selectedWeekLabel} 기준 주차별 메모와 성적을 관리합니다.</p>
         </div>
         <div className="page-head-actions">
           <button
@@ -659,7 +657,6 @@ export function TabStudents({
             <UserPlus size={20} />
           </span>
           <div className="empty-title">등록된 학생이 없습니다</div>
-          <p className="empty-desc">명단을 사진으로 찍거나 복사해서 한 번에 등록해 보세요.</p>
           <div className="empty-actions">
             <button type="button" className="btn btn-primary" onClick={handleRosterPick}>
               <Camera size={15} /> 명단 사진 등록
@@ -841,9 +838,6 @@ export function TabStudents({
               {/* 주차별 메모 1 / 메모 2 */}
               <div id="weekly-memo-section" className="memo-week-head">
                 <span className="pill pill-blue">{selectedWeekLabel}</span>
-                <span style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
-                  이 주차 전용 메모입니다. 저장을 누르면 이 주차에 고정되고, 언제든 다시 수정해 저장할 수 있습니다.
-                </span>
               </div>
               <div className="grid-2">
                 <div className="card card-pad stack-sm">
@@ -851,9 +845,6 @@ export function TabStudents({
                     <h3 className="card-title">메모 1</h3>
                     <span className="pill pill-blue">문자에 반영</span>
                   </div>
-                  <p className="card-sub">
-                    {selectedWeekLabel} 학부모 문자에 참고할 학습 태도와 보완 포인트입니다.
-                  </p>
                   <textarea
                     id="public-memo-textarea"
                     className="textarea"
@@ -907,9 +898,6 @@ export function TabStudents({
                     </h3>
                     <span className="pill">강사만 보기</span>
                   </div>
-                  <p className="card-sub">
-                    {selectedWeekLabel} 강사님이 혼자 보는 메모입니다. 학부모 문자에는 들어가지 않습니다.
-                  </p>
                   <textarea
                     id="private-memo-textarea"
                     className="textarea"
@@ -959,10 +947,6 @@ export function TabStudents({
                 <div className="row-between" style={{ alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <h3 className="card-title">통합 메모 (전체 주차 모아보기)</h3>
-                    <p className="card-sub" style={{ marginBottom: 0 }}>
-                      {activeStudent.name} 학생의 모든 주차별 메모 1·메모 2를 최신 주차순으로 모아 봅니다. 주차를
-                      골라 바로 그 주차 메모를 수정할 수 있습니다.
-                    </p>
                   </div>
                   <button
                     id="toggle-integrated-memo-btn"
@@ -1052,7 +1036,6 @@ export function TabStudents({
               <div className="card card-pad">
                 <div style={{ marginBottom: 10 }}>
                   <h3 className="card-title">시험지 사진</h3>
-                  <p className="card-sub">보관 기한이 지나면 자동으로 지워지고, 필요하면 바로 삭제할 수 있습니다.</p>
                 </div>
                 {studentSubmissions.flatMap((s) => s.pages).length === 0 ? (
                   <div style={{ fontSize: 13, color: 'var(--text-3)' }}>보관 중인 사진이 없습니다.</div>
@@ -1169,7 +1152,6 @@ export function TabStudents({
                 <div className="modal-head">
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <h2 className="modal-title">명단 사진 등록</h2>
-                    <p className="modal-sub">사진에서 이름과 번호를 찾고 있어요.</p>
                   </div>
                 </div>
                 <div className="roster-state" role="status" aria-live="polite">
@@ -1177,7 +1159,6 @@ export function TabStudents({
                     <Loader2 size={26} className="spin" />
                   </span>
                   <div className="roster-state-title">명단 읽는 중...</div>
-                  <p className="roster-state-desc">잠시만 기다려 주세요.</p>
                 </div>
               </>
             )}
@@ -1187,7 +1168,6 @@ export function TabStudents({
                 <div className="modal-head">
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <h2 className="modal-title">명단 사진 등록</h2>
-                    <p className="modal-sub">사진을 다시 확인해 주세요.</p>
                   </div>
                   <button
                     type="button"
@@ -1235,7 +1215,6 @@ export function TabStudents({
                     <CheckCircle2 size={28} />
                   </span>
                   <div className="roster-state-title">{rosterModal.registeredCount || 0}명을 등록했습니다</div>
-                  <p className="roster-state-desc">학생 DB에 바로 반영됐어요.</p>
                   <div className="roster-state-actions">
                     <button id="roster-done-btn" type="button" className="btn btn-primary" onClick={() => setRosterModal(null)}>
                       확인
@@ -1250,7 +1229,6 @@ export function TabStudents({
                 <div className="modal-head">
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <h2 className="modal-title">명단 사진 등록</h2>
-                    <p className="modal-sub">이름과 번호를 확인해 주세요.</p>
                   </div>
                   <button
                     type="button"
@@ -1299,7 +1277,7 @@ export function TabStudents({
 
                 <div className="modal-body roster-body">
                   {rosterModal.rows.length === 0 ? (
-                    <div className="roster-empty">남은 학생이 없어요. 다른 사진으로 다시 읽어 주세요.</div>
+                    <div className="roster-empty">남은 학생이 없어요.</div>
                   ) : (
                     <div className="roster-list">
                       {rosterModal.rows.map((row) => {
@@ -1391,9 +1369,6 @@ export function TabStudents({
             <div className="modal-head">
               <div style={{ minWidth: 0, flex: 1 }}>
                 <h2 className="modal-title">명단 일괄 등록</h2>
-                <p className="modal-sub">
-                  카톡·엑셀에서 복사한 줄을 그대로 붙여넣으세요. 이름, 학부모 연락처, 메모 1을 자동으로 나눕니다.
-                </p>
               </div>
               <button
                 type="button"

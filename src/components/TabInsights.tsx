@@ -96,9 +96,6 @@ export function TabInsights({
           <BarChart3 size={20} />
         </span>
         <div className="empty-title">이 주차에 등록된 시험이 없습니다</div>
-        <p className="empty-desc">
-          {selectedWeekLabel} · 시험을 등록하고 분석하면 최다 오답 문항과 오답 원인별 학생이 자동으로 정리됩니다.
-        </p>
         <button type="button" className="btn btn-primary" onClick={onGoNewExam}>
           시험 등록
         </button>
@@ -111,7 +108,6 @@ export function TabInsights({
       <div className="page-head" style={{ marginBottom: 0 }}>
         <div>
           <h1 className="page-title">{activeClass.name} 모아보기</h1>
-          <p className="page-sub">반 전체 최다 오답 문항과 오답 원인별 학생을 모아 봅니다.</p>
         </div>
         <select
           id="insights-exam-select"

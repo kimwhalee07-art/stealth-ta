@@ -13,12 +13,12 @@ interface SettingsModalProps {
 
 const CUSTOM_SUBJECT = '__custom__';
 
-const SMS_OPTION_ITEMS: Array<{ key: keyof SmsOptions; label: string; desc: string }> = [
-  { key: 'includeScore', label: '시험 점수', desc: '이번 시험 점수를 알립니다.' },
-  { key: 'includeWrongItems', label: '틀린 문항과 원인', desc: '틀린 번호와 원인을 요약해 넣습니다.' },
-  { key: 'includeNextHomework', label: '오늘 숙제', desc: '오늘 숙제를 다음 수업 안내로 넣습니다.' },
-  { key: 'includeEncouragement', label: '격려 멘트', desc: '따뜻한 마무리 문장을 넣습니다.' },
-  { key: 'includeClassAverage', label: '반 평균 함께 표기', desc: '점수 옆에 반 평균을 덧붙입니다.' },
+const SMS_OPTION_ITEMS: Array<{ key: keyof SmsOptions; label: string }> = [
+  { key: 'includeScore', label: '시험 점수' },
+  { key: 'includeWrongItems', label: '틀린 문항과 원인' },
+  { key: 'includeNextHomework', label: '오늘 숙제' },
+  { key: 'includeEncouragement', label: '격려 멘트' },
+  { key: 'includeClassAverage', label: '반 평균 함께 표기' },
 ];
 
 export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsModalProps) {
@@ -68,7 +68,6 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
         <div className="modal-head">
           <div style={{ minWidth: 0, flex: 1 }}>
             <h2 className="modal-title">설정</h2>
-            <p className="modal-sub">말투, 문자에 넣을 항목, 과목을 내 수업에 맞게 설정합니다.</p>
           </div>
           <button
             id="settings-close-btn"
@@ -85,12 +84,9 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
           <div className="modal-body">
             {/* 말투 샘플 */}
             <section>
-              <h3 className="section-title" style={{ marginBottom: 4 }}>
+              <h3 className="section-title" style={{ marginBottom: 10 }}>
                 학부모 문자 말투
               </h3>
-              <p className="card-sub" style={{ marginBottom: 10 }}>
-                평소 학부모님께 보내던 문자를 붙여넣으면 인사말과 말투를 맞춥니다.
-              </p>
               <div className="stack-sm">
                 {samples.map((val, idx) => (
                   <label key={idx} className="field">
@@ -117,7 +113,7 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
 
             {/* 문자 포함 항목 */}
             <section>
-              <h3 className="section-title" style={{ marginBottom: 4 }}>
+              <h3 className="section-title" style={{ marginBottom: 10 }}>
                 학부모 문자에 넣을 항목
               </h3>
               <div>
@@ -133,9 +129,6 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
                   >
                     <span className="switch-copy">
                       <span className="switch-label">{opt.label}</span>
-                      <span className="switch-desc" style={{ display: 'block' }}>
-                        {opt.desc}
-                      </span>
                     </span>
                     <span className="toggle" aria-hidden="true" />
                   </button>
@@ -147,12 +140,9 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
 
             {/* 과목 */}
             <section>
-              <h3 className="section-title" style={{ marginBottom: 4 }}>
+              <h3 className="section-title" style={{ marginBottom: 10 }}>
                 과목
               </h3>
-              <p className="card-sub" style={{ marginBottom: 10 }}>
-                과목에 맞는 표현으로 분석과 학부모 문자를 다듬습니다.
-              </p>
               <div className="habit-chip-row">
                 {SUBJECT_PRESETS.map((s) => (
                   <button
@@ -193,12 +183,9 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
               <>
                 <hr className="divider" />
                 <section className="settings-account">
-                  <h3 className="section-title" style={{ marginBottom: 4 }}>
+                  <h3 className="section-title" style={{ marginBottom: 10 }}>
                     계정
                   </h3>
-                  <p className="card-sub" style={{ marginBottom: 10 }}>
-                    이 기기에서 로그아웃합니다. 등록한 학생 정보는 그대로 남습니다.
-                  </p>
                   <button
                     id="settings-logout-btn"
                     type="button"
