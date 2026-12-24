@@ -182,12 +182,10 @@ export function StealthTaApp() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(next),
     });
-    if (res.ok) {
-      await loadWorkspace();
-      showToast('설정이 저장되었습니다.');
-    } else {
-      showToast('설정 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+    if (!res.ok) {
+      throw new Error('설정 저장에 실패했습니다.');
     }
+    await loadWorkspace();
   }
 
   async function handleCreateClass(input: {

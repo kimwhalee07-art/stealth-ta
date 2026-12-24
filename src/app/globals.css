@@ -2529,6 +2529,26 @@ a {
   padding: 6px 10px;
   min-height: 56px;
   flex-wrap: nowrap;
+  position: relative;
+}
+
+.settings-save-status {
+  position: absolute;
+  right: 54px;
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: calc(50% - 54px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+.settings-save-status.is-error {
+  color: var(--red);
 }
 
 .settings-head-left {

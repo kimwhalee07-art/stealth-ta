@@ -8,7 +8,6 @@ import {
   LogOut,
   Mail,
   MessageSquare,
-  Save,
   SlidersHorizontal,
   User,
   X,
@@ -55,6 +54,34 @@ const SMS_TOGGLE_ITEMS: Array<{ key: keyof SmsOptions; label: string }> = [
   { key: 'includeMemo1', label: '개별 메모' },
 ];
 
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+
+interface SettingsDraft {
+  smsOptions: SmsOptions;
+  subjectChoice: string;
+  customSubject: string;
+  difficultyThresholds: DifficultyThresholds;
+  defaultNextHomework: string;
+  academyName: string;
+  instructorName: string;
+  defaultNotice: string;
+}
+
+/** 현재 초안을 PUT /api/settings 페이로드로 변환 (과목이 비어 있으면 과목 변경은 보내지 않음) */
+function payloadFromDraft(draft: SettingsDraft): Partial<TeacherSettings> {
+  const subject = (draft.subjectChoice === CUSTOM_SUBJECT ? draft.customSubject : draft.subjectChoice).trim();
+  const payload: Partial<TeacherSettings> = {
+    smsOptions: draft.smsOptions,
+    difficultyThresholds: draft.difficultyThresholds,
+    defaultNextHomework: draft.defaultNextHomework.trim(),
+    academyName: draft.academyName.trim(),
+    instructorName: draft.instructorName.trim(),
+    defaultNotice: draft.defaultNotice.trim(),
+  };
+  if (subject) payload.subjectPreset = subject;
+  return payload;
+}
+
 export function SettingsModal({
   settings,
   initialTab = 'list',
@@ -68,27 +95,41 @@ export function SettingsModal({
   const [instructorName, setInstructorName] = useState(settings.instructorName || '');
   const [defaultHomework, setDefaultHomework] = useState(settings.defaultNextHomework || '');
   const [defaultNotice, setDefaultNotice] = useState(settings.defaultNotice || '');
-  const [smsOptions, setSmsOptions] = useState<SmsOptions>(() => ({
+  const presetIds = SUBJECT_PRESETS.map((p) => p.id);
+  const initialIsCustom = !presetIds.includes(settings.subjectPreset);
+  const initialSmsOptions: SmsOptions = {
     ...settings.smsOptions,
     includeClassAnalysis: settings.smsOptions.includeClassAnalysis !== false,
     includePersonalAnalysis: settings.smsOptions.includePersonalAnalysis !== false,
     includePreviousHistory: settings.smsOptions.includePreviousHistory !== false,
     includeMemo1: settings.smsOptions.includeMemo1 !== false,
-  }));
-  const [thresholds, setThresholds] = useState<DifficultyThresholds>(() =>
-    normalizeThresholds(settings.difficultyThresholds)
-  );
-  const [saving, setSaving] = useState(false);
-  const [resetState, setResetState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
-  const [resetMessage, setResetMessage] = useState('');
-  const bodyRef = useRef<HTMLDivElement>(null);
-
-  const presetIds = SUBJECT_PRESETS.map((p) => p.id);
-  const initialIsCustom = !presetIds.includes(settings.subjectPreset);
+  };
+  const initialThresholds = normalizeThresholds(settings.difficultyThresholds);
+  const [smsOptions, setSmsOptions] = useState<SmsOptions>(initialSmsOptions);
+  const [thresholds, setThresholds] = useState<DifficultyThresholds>(initialThresholds);
   const [subjectChoice, setSubjectChoice] = useState<string>(
     initialIsCustom ? CUSTOM_SUBJECT : settings.subjectPreset || 'math'
   );
   const [customSubject, setCustomSubject] = useState(initialIsCustom ? settings.subjectPreset : '');
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const [resetState, setResetState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [resetMessage, setResetMessage] = useState('');
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  const initialDraft: SettingsDraft = {
+    smsOptions: initialSmsOptions,
+    subjectChoice: initialIsCustom ? CUSTOM_SUBJECT : settings.subjectPreset || 'math',
+    customSubject: initialIsCustom ? settings.subjectPreset : '',
+    difficultyThresholds: initialThresholds,
+    defaultNextHomework: settings.defaultNextHomework || '',
+    academyName: settings.academyName || '',
+    instructorName: settings.instructorName || '',
+    defaultNotice: settings.defaultNotice || '',
+  };
+  const draftRef = useRef<SettingsDraft>(initialDraft);
+  const savedJsonRef = useRef<string>(JSON.stringify(payloadFromDraft(initialDraft)));
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveChainRef = useRef<Promise<boolean>>(Promise.resolve(true));
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -103,25 +144,120 @@ export function SettingsModal({
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
   }, [section]);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const subject = subjectChoice === CUSTOM_SUBJECT ? customSubject.trim() : subjectChoice;
-    if (!subject) return;
-    setSaving(true);
-    try {
-      await onSave({
-        smsOptions,
-        subjectPreset: subject,
-        difficultyThresholds: thresholds,
-        defaultNextHomework: defaultHomework.trim(),
-        academyName: academyName.trim(),
-        instructorName: instructorName.trim(),
-        defaultNotice: defaultNotice.trim(),
-      });
-      onClose();
-    } finally {
-      setSaving(false);
+  // 저장됨 표시는 잠시 뒤 조용히 사라짐
+  useEffect(() => {
+    if (saveStatus !== 'saved') return;
+    const timer = setTimeout(() => {
+      setSaveStatus((prev) => (prev === 'saved' ? 'idle' : prev));
+    }, 1600);
+    return () => clearTimeout(timer);
+  }, [saveStatus]);
+
+  // 닫힐 때 남은 타이머 정리
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, []);
+
+  // 모든 변경을 순서대로 자동 저장 (연속 변경은 체인으로 직렬 처리)
+  function enqueueSave(): Promise<boolean> {
+    const run = saveChainRef.current.then(async () => {
+      const payload = payloadFromDraft(draftRef.current);
+      const json = JSON.stringify(payload);
+      if (json === savedJsonRef.current) return true;
+      setSaveStatus('saving');
+      try {
+        await onSave(payload);
+        savedJsonRef.current = json;
+        if (
+          JSON.stringify(payloadFromDraft(draftRef.current)) === json &&
+          saveTimerRef.current === null
+        ) {
+          setSaveStatus('saved');
+        }
+        return true;
+      } catch {
+        setSaveStatus('error');
+        return false;
+      }
+    });
+    saveChainRef.current = run.catch(() => false);
+    return run;
+  }
+
+  function scheduleSave(delay: number) {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    setSaveStatus('idle');
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      void enqueueSave();
+    }, delay);
+  }
+
+  function saveNow() {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
     }
+    void enqueueSave();
+  }
+
+  async function flushPending(): Promise<boolean> {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const ok = await enqueueSave();
+    if (!ok) return false;
+    // 저장 중에 추가 변경이 들어왔으면 한 번 더
+    if (JSON.stringify(payloadFromDraft(draftRef.current)) !== savedJsonRef.current) {
+      return await enqueueSave();
+    }
+    return true;
+  }
+
+  async function handleClose() {
+    const ok = await flushPending();
+    if (ok) onClose();
+  }
+
+  function handleTextChange(
+    field: 'academyName' | 'instructorName' | 'defaultNextHomework' | 'defaultNotice',
+    value: string
+  ) {
+    draftRef.current = { ...draftRef.current, [field]: value };
+    if (field === 'academyName') setAcademyName(value);
+    else if (field === 'instructorName') setInstructorName(value);
+    else if (field === 'defaultNextHomework') setDefaultHomework(value);
+    else setDefaultNotice(value);
+    scheduleSave(500);
+  }
+
+  function handleToggleSms(key: keyof SmsOptions) {
+    const next = { ...draftRef.current.smsOptions, [key]: !draftRef.current.smsOptions[key] };
+    setSmsOptions(next);
+    draftRef.current = { ...draftRef.current, smsOptions: next };
+    saveNow();
+  }
+
+  function handleThresholdsChange(next: DifficultyThresholds) {
+    const normalized = normalizeThresholds(next);
+    setThresholds(normalized);
+    draftRef.current = { ...draftRef.current, difficultyThresholds: normalized };
+    scheduleSave(350);
+  }
+
+  function handleSubjectSelect(id: string) {
+    setSubjectChoice(id);
+    draftRef.current = { ...draftRef.current, subjectChoice: id };
+    saveNow();
+  }
+
+  function handleCustomSubjectChange(value: string) {
+    setCustomSubject(value);
+    draftRef.current = { ...draftRef.current, subjectChoice: CUSTOM_SUBJECT, customSubject: value };
+    scheduleSave(500);
   }
 
   async function handlePasswordReset() {
@@ -149,10 +285,7 @@ export function SettingsModal({
   }
 
   const isSub = section !== 'list';
-  const smsItemCount = SMS_TOGGLE_ITEMS.filter((opt) => smsOptions[opt.key]).length;
-  const smsSummary = academyName.trim()
-    ? `${academyName.trim()} · 항목 ${smsItemCount}개`
-    : `항목 ${smsItemCount}개`;
+  const smsSummary = academyName.trim();
   const analysisSummary = `${thresholds.join(' / ')}%`;
   const subjectSummary =
     subjectChoice === CUSTOM_SUBJECT
@@ -193,7 +326,7 @@ export function SettingsModal({
   ];
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={() => void handleClose()}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head settings-head">
           <div className="settings-head-left">
@@ -213,11 +346,25 @@ export function SettingsModal({
             {isSub ? SUB_SECTION_TITLES[section] : '설정'}
           </h2>
           <div className="settings-head-right">
+            {saveStatus !== 'idle' && (
+              <span
+                id="settings-save-status"
+                className={`settings-save-status${saveStatus === 'error' ? ' is-error' : ''}`}
+                role="status"
+                aria-live="polite"
+              >
+                {saveStatus === 'saving'
+                  ? '저장 중…'
+                  : saveStatus === 'saved'
+                    ? '저장됨'
+                    : '저장하지 못했습니다'}
+              </span>
+            )}
             <button
               id="settings-close-btn"
               type="button"
               className="btn btn-ghost btn-icon"
-              onClick={onClose}
+              onClick={() => void handleClose()}
               aria-label="닫기"
             >
               <X size={18} />
@@ -225,7 +372,10 @@ export function SettingsModal({
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
+        <div
+          className="settings-form"
+          style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}
+        >
           <div
             ref={bodyRef}
             className={`modal-body settings-body${isSub ? '' : ' settings-body-list'}`}
@@ -276,7 +426,8 @@ export function SettingsModal({
                         id="settings-academy-name-input"
                         className="input"
                         value={academyName}
-                        onChange={(e) => setAcademyName(e.target.value)}
+                        onChange={(e) => handleTextChange('academyName', e.target.value)}
+                        onBlur={saveNow}
                         placeholder="○○수학"
                         maxLength={40}
                       />
@@ -287,7 +438,8 @@ export function SettingsModal({
                         id="settings-instructor-name-input"
                         className="input"
                         value={instructorName}
-                        onChange={(e) => setInstructorName(e.target.value)}
+                        onChange={(e) => handleTextChange('instructorName', e.target.value)}
+                        onBlur={saveNow}
                         placeholder="김○○"
                         maxLength={30}
                       />
@@ -298,7 +450,8 @@ export function SettingsModal({
                         id="settings-default-homework-input"
                         className="input"
                         value={defaultHomework}
-                        onChange={(e) => setDefaultHomework(e.target.value)}
+                        onChange={(e) => handleTextChange('defaultNextHomework', e.target.value)}
+                        onBlur={saveNow}
                         placeholder="예: 미적분 워크북 p.64~71 (오답 재풀이 포함)"
                       />
                     </label>
@@ -309,7 +462,8 @@ export function SettingsModal({
                         className="textarea"
                         rows={2}
                         value={defaultNotice}
-                        onChange={(e) => setDefaultNotice(e.target.value)}
+                        onChange={(e) => handleTextChange('defaultNotice', e.target.value)}
+                        onBlur={saveNow}
                         placeholder="예: 다음 주 화요일 단원평가 예정"
                         maxLength={300}
                       />
@@ -332,7 +486,7 @@ export function SettingsModal({
                         role="switch"
                         aria-checked={smsOptions[opt.key]}
                         className="switch-row"
-                        onClick={() => setSmsOptions({ ...smsOptions, [opt.key]: !smsOptions[opt.key] })}
+                        onClick={() => handleToggleSms(opt.key)}
                       >
                         <span className="switch-copy">
                           <span className="switch-label">{opt.label}</span>
@@ -356,7 +510,7 @@ export function SettingsModal({
                 <section>
                   <DifficultyThresholdSlider
                     value={thresholds}
-                    onChange={setThresholds}
+                    onChange={handleThresholdsChange}
                     idPrefix="settings"
                   />
                 </section>
@@ -382,7 +536,7 @@ export function SettingsModal({
                         id={`subject-chip-${s.id}`}
                         type="button"
                         className={`habit-chip ${subjectChoice === s.id ? 'active' : ''}`}
-                        onClick={() => setSubjectChoice(s.id)}
+                        onClick={() => handleSubjectSelect(s.id)}
                       >
                         {s.label}
                       </button>
@@ -391,7 +545,7 @@ export function SettingsModal({
                       id="subject-chip-custom"
                       type="button"
                       className={`habit-chip ${subjectChoice === CUSTOM_SUBJECT ? 'active' : ''}`}
-                      onClick={() => setSubjectChoice(CUSTOM_SUBJECT)}
+                      onClick={() => handleSubjectSelect(CUSTOM_SUBJECT)}
                     >
                       직접 입력
                     </button>
@@ -403,9 +557,9 @@ export function SettingsModal({
                         id="settings-subject-custom-input"
                         className="input"
                         value={customSubject}
-                        onChange={(e) => setCustomSubject(e.target.value)}
+                        onChange={(e) => handleCustomSubjectChange(e.target.value)}
+                        onBlur={saveNow}
                         placeholder="예: 물리학Ⅱ, 경제, 제2외국어"
-                        required
                       />
                     </label>
                   )}
@@ -456,8 +610,12 @@ export function SettingsModal({
                         type="button"
                         className="btn btn-danger btn-block"
                         onClick={() => {
-                          onClose();
-                          onLogout();
+                          void (async () => {
+                            const ok = await flushPending();
+                            if (!ok) return;
+                            onClose();
+                            onLogout();
+                          })();
                         }}
                       >
                         <LogOut size={15} /> 로그아웃
@@ -468,16 +626,7 @@ export function SettingsModal({
               </div>
             )}
           </div>
-
-          <div className="modal-foot">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
-              취소
-            </button>
-            <button id="save-settings-btn" type="submit" className="btn btn-primary" disabled={saving}>
-              <Save size={14} /> {saving ? '저장 중…' : '저장'}
-            </button>
-          </div>
-        </form>
+        </div>
       </div>
     </div>
   );
