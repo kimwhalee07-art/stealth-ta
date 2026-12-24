@@ -82,21 +82,17 @@ export function getThresholdBounds(
   return { min, max: Math.max(min, max) };
 }
 
-/** 4구간 각각의 백분율 폭과 정답률 범위(표시용) */
+/** 4구간 각각의 백분율 폭과 정답률 범위(표시용) — 폭 합계 100%로 임계값 위치와 핸들 위치가 일치 */
 export function getDifficultySegments(
   raw: DifficultyThresholds
 ): Array<{ label: QuestionDifficulty; widthPct: number; minRate: number; maxRate: number }> {
   const [t1, t2, t3] = normalizeThresholds(raw);
-  const segments: Array<{ label: QuestionDifficulty; minRate: number; maxRate: number }> = [
-    { label: '최상', minRate: 0, maxRate: t1 },
-    { label: '상', minRate: t1 + 1, maxRate: t2 },
-    { label: '중', minRate: t2 + 1, maxRate: t3 },
-    { label: '하', minRate: t3 + 1, maxRate: 100 },
+  return [
+    { label: '최상', minRate: 0, maxRate: t1, widthPct: t1 },
+    { label: '상', minRate: t1 + 1, maxRate: t2, widthPct: t2 - t1 },
+    { label: '중', minRate: t2 + 1, maxRate: t3, widthPct: t3 - t2 },
+    { label: '하', minRate: t3 + 1, maxRate: 100, widthPct: 100 - t3 },
   ];
-  return segments.map((s) => ({
-    ...s,
-    widthPct: Math.max(0, s.maxRate - s.minRate + 1),
-  }));
 }
 
 /** 반 정답률(0~100 정수) → 난이도 라벨. 채점 전(null)이면 null */

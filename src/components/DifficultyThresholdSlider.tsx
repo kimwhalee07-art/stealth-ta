@@ -7,7 +7,6 @@ import {
   DIFFICULTY_BUCKETS,
   clampThresholdAt,
   getDifficultySegments,
-  getThresholdBounds,
   isDefaultThresholds,
   normalizeThresholds,
 } from '@/lib/difficulty';
@@ -96,10 +95,7 @@ export function DifficultyThresholdSlider({
 
       <div className="mixer-rows">
         {ROWS.map((row) => {
-          const bounds = getThresholdBounds(thresholds, row.idx);
           const v = thresholds[row.idx];
-          const fillPct =
-            bounds.max > bounds.min ? ((v - bounds.min) / (bounds.max - bounds.min)) * 100 : 0;
           return (
             <label key={row.idx} className="mixer-row">
               <span className="mixer-row-label">
@@ -109,11 +105,11 @@ export function DifficultyThresholdSlider({
                 id={`${idPrefix}-threshold-${row.idx}`}
                 className="mixer-range"
                 type="range"
-                min={bounds.min}
-                max={bounds.max}
+                min={0}
+                max={100}
                 step={1}
                 value={v}
-                style={{ '--mixer-fill': `${fillPct}%` } as React.CSSProperties}
+                style={{ '--mixer-fill': `${v}%` } as React.CSSProperties}
                 aria-label={`${row.prev}과 ${row.next} 구간 경계 반 정답률`}
                 aria-valuetext={`${v}%`}
                 onChange={(e) => onChange(clampThresholdAt(thresholds, row.idx, Number(e.target.value)))}
