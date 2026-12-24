@@ -216,6 +216,8 @@ export interface StorageRuntimeStatus {
   mode: 'supabase' | 'local-fallback';
   supabaseConfigured: boolean;
   geminiConfigured: boolean;
+  /** 답안지 사진 저장소로 Cloudflare R2 비공개 버킷이 설정돼 있는지 */
+  r2Configured: boolean;
   teacherEmail: string;
 }
 

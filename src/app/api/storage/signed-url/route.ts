@@ -3,7 +3,9 @@ import { requireVerifiedTeacher } from '@/lib/api-guard';
 import { deleteSubmissionPage, getSignedPageUrl } from '@/lib/store';
 
 /**
- * Private Storage 60초 Signed URL 발급 및 시험지 사진 즉시 삭제
+ * 시험지 사진 임시 서명 URL 발급 및 시험지 사진 즉시 삭제
+ * - R2 경로(r2: 접두): R2 비공개 버킷 10분 서명 URL
+ * - 기존 Supabase 경로: exam-sheets 60초 서명 URL(하위 호환)
  */
 export async function GET(req: Request) {
   const { session, errorResponse } = await requireVerifiedTeacher();

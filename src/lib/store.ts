@@ -11,6 +11,17 @@ import {
   InternalDemoStoreState,
 } from './demo-seed';
 import { isGeminiConfigured } from './gemini';
+import {
+  buildR2SheetStoragePath,
+  deleteR2Object,
+  downloadR2Object,
+  getSignedR2Url,
+  isR2Configured,
+  isR2StoragePath,
+  isTeacherR2Path,
+  R2_SIGNED_URL_TTL_SECONDS,
+  uploadR2Object,
+} from './storage';
 import { DEFAULT_DIFFICULTY_THRESHOLDS, normalizeThresholds } from './difficulty';
 import {
   ClassRoom,
@@ -455,6 +466,7 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
     mode: sb ? 'supabase' : 'local-fallback',
     supabaseConfigured: Boolean(sb),
     geminiConfigured: isGeminiConfigured(),
+    r2Configured: isR2Configured(),
     teacherEmail,
   };
 
@@ -1639,16 +1651,25 @@ export async function addSubmissionPage(
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
   const retentionExpiresAt = expires.toISOString();
-  const storagePath = `${teacherId}/${sub.id}/page-${params.pageNumber}-${pageId.slice(0, 6)}.jpg`;
 
   const sb = getSupabaseAdmin();
   if (sb) {
     const base64 = params.dataUrl.replace(/^data:image\/\w+;base64,/, '');
     const buffer = Buffer.from(base64, 'base64');
-    await sb.storage.from('exam-sheets').upload(storagePath, buffer, {
-      contentType: 'image/jpeg',
-      upsert: true,
-    });
+    // R2가 설정돼 있으면 신규 업로드는 R2 비공개 버킷(r2: 접두 경로)으로,
+    // 아니면 기존 Supabase Private Storage(exam-sheets)로 저장한다.
+    const useR2 = isR2Configured();
+    const storagePath = useR2
+      ? buildR2SheetStoragePath(teacherId, sub.id, params.pageNumber, pageId.slice(0, 6))
+      : `${teacherId}/${sub.id}/page-${params.pageNumber}-${pageId.slice(0, 6)}.jpg`;
+    if (useR2) {
+      await uploadR2Object(storagePath, buffer, 'image/jpeg');
+    } else {
+      await sb.storage.from('exam-sheets').upload(storagePath, buffer, {
+        contentType: 'image/jpeg',
+        upsert: true,
+      });
+    }
     await sb.from('submission_pages').insert({
       id: pageId,
       teacher_id: teacherId,
@@ -1677,6 +1698,7 @@ export async function addSubmissionPage(
 
   const ws = getFallbackWorkspace(teacherId);
   const targetSub = ws.submissions.find((s) => s.id === sub.id)!;
+  const storagePath = `${teacherId}/${sub.id}/page-${params.pageNumber}-${pageId.slice(0, 6)}.jpg`;
   const page: SubmissionPage = {
     id: pageId,
     submissionId: sub.id,
@@ -1708,6 +1730,14 @@ export async function getSignedPageUrl(
       .maybeSingle();
 
     if (!page?.storage_path) return null;
+    if (isR2StoragePath(page.storage_path)) {
+      // R2 비공개 버킷: 10분 임시 서명 URL
+      if (!isTeacherR2Path(page.storage_path, teacherId)) return null;
+      const url = await getSignedR2Url(page.storage_path, R2_SIGNED_URL_TTL_SECONDS);
+      if (!url) return null;
+      return { url, expiresInSeconds: R2_SIGNED_URL_TTL_SECONDS };
+    }
+    // 기존 Supabase Private Storage 경로(하위 호환)
     const { data: signed, error } = await sb.storage
       .from('exam-sheets')
       .createSignedUrl(page.storage_path, 60); // 60초 Signed URL
@@ -1741,6 +1771,15 @@ export async function getPageImagesBase64(
   if (sb) {
     for (const page of targets) {
       if (!page.storagePath) continue;
+      if (isR2StoragePath(page.storagePath)) {
+        // R2 비공개 버킷에서 서버가 직접 읽어옴
+        if (!isTeacherR2Path(page.storagePath, teacherId)) continue;
+        const buf = await downloadR2Object(page.storagePath);
+        if (!buf || buf.length === 0) continue;
+        out.push(`data:image/jpeg;base64,${buf.toString('base64')}`);
+        continue;
+      }
+      // 기존 Supabase Private Storage 경로(하위 호환)
       if (!page.storagePath.startsWith(`${teacherId}/`)) continue;
       try {
         const { data, error } = await sb.storage.from('exam-sheets').download(page.storagePath);
@@ -1772,7 +1811,13 @@ export async function deleteSubmissionPage(teacherId: string, pageId: string): P
       .eq('teacher_id', teacherId)
       .maybeSingle();
     if (!page) return false;
-    await sb.storage.from('exam-sheets').remove([page.storage_path]);
+    if (isR2StoragePath(page.storage_path)) {
+      if (isTeacherR2Path(page.storage_path, teacherId)) {
+        await deleteR2Object(page.storage_path);
+      }
+    } else {
+      await sb.storage.from('exam-sheets').remove([page.storage_path]);
+    }
     await sb.from('submission_pages').delete().eq('id', pageId).eq('teacher_id', teacherId);
     return true;
   }
