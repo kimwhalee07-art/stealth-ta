@@ -128,6 +128,7 @@ export async function POST(req: Request) {
     submission: examLinked ? submission : null,
     analyses: examLinked && submission ? submission.analyses : [],
     classAverage: stats.classAverage,
+    className: classRoom.name,
     settings: snapshot.settings,
     subject,
     weekLabel,
