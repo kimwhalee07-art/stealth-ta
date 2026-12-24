@@ -1,12 +1,32 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { LogOut, Mail, Save, X } from 'lucide-react';
-import { SmsOptions, SUBJECT_PRESETS, TeacherSettings, DifficultyThresholds } from '@/lib/types';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  LogOut,
+  Mail,
+  MessageSquare,
+  Save,
+  SlidersHorizontal,
+  User,
+  X,
+} from 'lucide-react';
+import {
+  SmsOptions,
+  SUBJECT_PRESETS,
+  TeacherSettings,
+  DifficultyThresholds,
+  getSubjectLabel,
+} from '@/lib/types';
 import { normalizeThresholds } from '@/lib/difficulty';
 import { DifficultyThresholdSlider } from './DifficultyThresholdSlider';
 
-export type SettingsTab = 'sms' | 'analysis' | 'account';
+/** 설정 모달 화면 구분 — 'list'가 메인 리스트, 나머지는 하위(드릴다운) 화면 */
+export type SettingsTab = 'list' | 'sms' | 'analysis' | 'subject' | 'account';
+
+type SettingsSubSection = Exclude<SettingsTab, 'list'>;
 
 interface SettingsModalProps {
   settings: TeacherSettings;
@@ -19,11 +39,12 @@ interface SettingsModalProps {
 
 const CUSTOM_SUBJECT = '__custom__';
 
-const SETTINGS_TABS: Array<{ key: SettingsTab; label: string }> = [
-  { key: 'sms', label: '문자' },
-  { key: 'analysis', label: '분석' },
-  { key: 'account', label: '계정' },
-];
+const SUB_SECTION_TITLES: Record<SettingsSubSection, string> = {
+  sms: '문자',
+  analysis: '분석',
+  subject: '과목',
+  account: '계정',
+};
 
 const SMS_TOGGLE_ITEMS: Array<{ key: keyof SmsOptions; label: string }> = [
   { key: 'includeScore', label: '점수' },
@@ -36,13 +57,13 @@ const SMS_TOGGLE_ITEMS: Array<{ key: keyof SmsOptions; label: string }> = [
 
 export function SettingsModal({
   settings,
-  initialTab = 'sms',
+  initialTab = 'list',
   onClose,
   onSave,
   onLogout,
   teacherEmail,
 }: SettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [section, setSection] = useState<SettingsTab>(initialTab);
   const [academyName, setAcademyName] = useState(settings.academyName || '');
   const [instructorName, setInstructorName] = useState(settings.instructorName || '');
   const [defaultHomework, setDefaultHomework] = useState(settings.defaultNextHomework || '');
@@ -60,6 +81,7 @@ export function SettingsModal({
   const [saving, setSaving] = useState(false);
   const [resetState, setResetState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const [resetMessage, setResetMessage] = useState('');
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   const presetIds = SUBJECT_PRESETS.map((p) => p.id);
   const initialIsCustom = !presetIds.includes(settings.subjectPreset);
@@ -75,6 +97,11 @@ export function SettingsModal({
       document.body.style.overflow = prev;
     };
   }, []);
+
+  // 화면을 옮길 때마다 본문 스크롤을 맨 위로
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [section]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -121,49 +148,121 @@ export function SettingsModal({
     }
   }
 
+  const isSub = section !== 'list';
+  const smsItemCount = SMS_TOGGLE_ITEMS.filter((opt) => smsOptions[opt.key]).length;
+  const smsSummary = academyName.trim()
+    ? `${academyName.trim()} · 항목 ${smsItemCount}개`
+    : `항목 ${smsItemCount}개`;
+  const analysisSummary = `${thresholds.join(' / ')}%`;
+  const subjectSummary =
+    subjectChoice === CUSTOM_SUBJECT
+      ? customSubject.trim() || '직접 입력'
+      : getSubjectLabel(subjectChoice);
+  const accountSummary = teacherEmail ? teacherEmail : '비밀번호 · 로그아웃';
+
+  const listRows: Array<{
+    key: SettingsSubSection;
+    label: string;
+    summary: string;
+    icon: React.ReactNode;
+  }> = [
+    {
+      key: 'sms',
+      label: '문자',
+      summary: smsSummary,
+      icon: <MessageSquare size={19} strokeWidth={1.75} aria-hidden="true" />,
+    },
+    {
+      key: 'analysis',
+      label: '분석',
+      summary: analysisSummary,
+      icon: <SlidersHorizontal size={19} strokeWidth={1.75} aria-hidden="true" />,
+    },
+    {
+      key: 'subject',
+      label: '과목',
+      summary: subjectSummary,
+      icon: <BookOpen size={19} strokeWidth={1.75} aria-hidden="true" />,
+    },
+    {
+      key: 'account',
+      label: '계정',
+      summary: accountSummary,
+      icon: <User size={19} strokeWidth={1.75} aria-hidden="true" />,
+    },
+  ];
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <h2 className="modal-title">설정</h2>
+        <div className="modal-head settings-head">
+          <div className="settings-head-left">
+            {isSub && (
+              <button
+                id="settings-back-btn"
+                type="button"
+                className="settings-back-btn"
+                onClick={() => setSection('list')}
+              >
+                <ChevronLeft size={20} strokeWidth={2} aria-hidden="true" />
+                <span>설정</span>
+              </button>
+            )}
           </div>
-          <button
-            id="settings-close-btn"
-            type="button"
-            className="btn btn-ghost btn-icon"
-            onClick={onClose}
-            aria-label="닫기"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="settings-tabs" role="tablist" aria-label="설정 구분">
-          {SETTINGS_TABS.map((tab) => (
+          <h2 className="modal-title settings-head-title">
+            {isSub ? SUB_SECTION_TITLES[section] : '설정'}
+          </h2>
+          <div className="settings-head-right">
             <button
-              key={tab.key}
-              id={`settings-tab-${tab.key}`}
+              id="settings-close-btn"
               type="button"
-              role="tab"
-              aria-selected={activeTab === tab.key}
-              aria-controls={`settings-panel-${tab.key}`}
-              className={`settings-tab${activeTab === tab.key ? ' active' : ''}`}
-              onClick={() => setActiveTab(tab.key)}
+              className="btn btn-ghost btn-icon"
+              onClick={onClose}
+              aria-label="닫기"
             >
-              {tab.label}
+              <X size={18} />
             </button>
-          ))}
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
-          <div className="modal-body">
-            {/* ==================== 문자 탭 ==================== */}
-            {activeTab === 'sms' && (
+          <div
+            ref={bodyRef}
+            className={`modal-body settings-body${isSub ? '' : ' settings-body-list'}`}
+          >
+            {/* ==================== 메인 리스트 ==================== */}
+            {section === 'list' && (
+              <div className="settings-list" id="settings-list" aria-label="설정 항목">
+                {listRows.map((row) => (
+                  <button
+                    key={row.key}
+                    id={`settings-row-${row.key}`}
+                    type="button"
+                    className="settings-row"
+                    onClick={() => setSection(row.key)}
+                  >
+                    <span className="settings-row-icon">{row.icon}</span>
+                    <span className="settings-row-label">{row.label}</span>
+                    <span className="settings-row-value" title={row.summary}>
+                      {row.summary}
+                    </span>
+                    <ChevronRight
+                      size={16}
+                      strokeWidth={1.75}
+                      className="settings-row-chevron"
+                      aria-hidden="true"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* ==================== 문자 하위 화면 ==================== */}
+            {section === 'sms' && (
               <div
                 id="settings-panel-sms"
-                role="tabpanel"
-                aria-labelledby="settings-tab-sms"
+                role="region"
+                aria-label="문자 설정"
                 className="stack-md"
               >
                 <section>
@@ -246,12 +345,12 @@ export function SettingsModal({
               </div>
             )}
 
-            {/* ==================== 분석 탭 ==================== */}
-            {activeTab === 'analysis' && (
+            {/* ==================== 분석 하위 화면 ==================== */}
+            {section === 'analysis' && (
               <div
                 id="settings-panel-analysis"
-                role="tabpanel"
-                aria-labelledby="settings-tab-analysis"
+                role="region"
+                aria-label="분석 설정"
                 className="stack-md"
               >
                 <section>
@@ -264,12 +363,12 @@ export function SettingsModal({
               </div>
             )}
 
-            {/* ==================== 계정 탭 ==================== */}
-            {activeTab === 'account' && (
+            {/* ==================== 과목 하위 화면 ==================== */}
+            {section === 'subject' && (
               <div
-                id="settings-panel-account"
-                role="tabpanel"
-                aria-labelledby="settings-tab-account"
+                id="settings-panel-subject"
+                role="region"
+                aria-label="과목 설정"
                 className="stack-md"
               >
                 <section>
@@ -311,9 +410,17 @@ export function SettingsModal({
                     </label>
                   )}
                 </section>
+              </div>
+            )}
 
-                <hr className="divider" />
-
+            {/* ==================== 계정 하위 화면 ==================== */}
+            {section === 'account' && (
+              <div
+                id="settings-panel-account"
+                role="region"
+                aria-label="계정 설정"
+                className="stack-md"
+              >
                 <section className="settings-account">
                   <h3 className="section-title" style={{ marginBottom: 10 }}>
                     비밀번호

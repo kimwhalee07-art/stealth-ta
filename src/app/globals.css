@@ -2379,9 +2379,43 @@ a {
   cursor: grab;
 }
 
-.mixer-value {
-  flex: 0 0 44px;
+.mixer-value-field {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 58px;
+}
+
+.mixer-number {
+  width: 42px;
+  height: 38px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
   text-align: right;
+  line-height: 1;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.mixer-number:focus {
+  outline: none;
+  border-color: var(--text-strong);
+}
+
+.mixer-number:focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: 1px;
+}
+
+.mixer-unit {
+  flex: 0 0 auto;
   font-size: 13px;
   font-weight: 700;
   color: var(--text);
@@ -2485,49 +2519,142 @@ a {
   }
 }
 
-/* ==================== 설정 모달 하위 탭 (문자 | 분석 | 계정) ==================== */
+/* ==================== 설정 모달 — 메인 리스트 + 드릴다운 (카톡 설정형 · 모노크롬) ==================== */
 
-.settings-tabs {
-  display: flex;
-  align-items: stretch;
-  padding: 0 20px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-  flex-shrink: 0;
+.settings-head {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) 84px;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  min-height: 56px;
+  flex-wrap: nowrap;
 }
 
-.settings-tab {
-  flex: 1 1 0;
+.settings-head-left {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
   min-width: 0;
+}
+
+.settings-head-title {
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-head-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.settings-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
   min-height: 44px;
-  padding: 0 8px;
+  padding: 0 8px 0 0;
   background: transparent;
   border: none;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
+  color: var(--text-strong);
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.settings-back-btn:hover {
+  color: var(--text-2);
+}
+
+.settings-back-btn:focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.settings-body-list {
+  padding: 0;
+  gap: 0;
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  min-width: 0;
+  padding: 10px 18px 10px 20px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid #e5e5e5;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.settings-row:last-child {
+  border-bottom: none;
+}
+
+.settings-row:hover {
+  background: var(--surface-2);
+}
+
+.settings-row:active {
+  background: var(--surface-3);
+}
+
+.settings-row:focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: -2px;
+}
+
+.settings-row-icon {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--text-3);
-  white-space: nowrap;
-  transition: color 0.15s ease, border-color 0.15s ease;
-}
-
-.settings-tab:hover {
+  width: 24px;
+  height: 24px;
   color: var(--text);
 }
 
-.settings-tab.active {
-  color: var(--text-strong);
-  font-weight: 600;
-  border-bottom-color: var(--text-strong);
+.settings-row-label {
+  flex: 0 0 auto;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  white-space: nowrap;
 }
 
-.settings-tab:focus-visible {
-  outline: 2px solid var(--text-strong);
-  outline-offset: -2px;
+.settings-row-value {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.settings-row-chevron {
+  flex: 0 0 auto;
+  color: var(--text-4);
 }
 
 .settings-inline-msg {
@@ -2568,8 +2695,17 @@ a {
 }
 
 @media (max-width: 640px) {
-  .settings-tabs {
-    padding: 0 12px;
+  .settings-row {
+    padding: 10px 16px 10px 18px;
+  }
+
+  .mixer-rows {
+    gap: 4px;
+  }
+
+  .mixer-number {
+    width: 46px;
+    height: 44px;
   }
 
   .mixer-reset {

@@ -46,7 +46,7 @@ export function StealthTaApp() {
   const [focusedStudentId, setFocusedStudentId] = useState<string | undefined>(undefined);
 
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('sms');
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('list');
   const [showTerms, setShowTerms] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -171,7 +171,7 @@ export function StealthTaApp() {
     }
   }
 
-  function openSettings(tab: SettingsTab = 'sms') {
+  function openSettings(tab: SettingsTab = 'list') {
     setSettingsInitialTab(tab);
     setShowSettings(true);
   }
@@ -290,7 +290,7 @@ export function StealthTaApp() {
               id="topbar-settings-btn"
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => openSettings('sms')}
+              onClick={() => openSettings('list')}
             >
               <Settings size={14} /> 설정
             </button>
