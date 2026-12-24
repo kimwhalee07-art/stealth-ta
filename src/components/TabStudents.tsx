@@ -706,7 +706,7 @@ export function TabStudents({
                         style={{
                           fontWeight: 700,
                           fontSize: 13.5,
-                          color: isSelected ? 'var(--blue)' : 'var(--text)',
+                          color: isSelected ? 'var(--text-strong)' : 'var(--text)',
                         }}
                       >
                         {st.name}
@@ -779,8 +779,8 @@ export function TabStudents({
                         const y = 130 - v * 1.1;
                         return (
                           <g key={v}>
-                            <line x1="36" y1={y} x2="540" y2={y} stroke="#e2e8f0" strokeWidth="1" />
-                            <text x="8" y={y + 4} fontSize="10" fill="#64748b">
+                            <line x1="36" y1={y} x2="540" y2={y} stroke="#e5e5e5" strokeWidth="1" />
+                            <text x="8" y={y + 4} fontSize="10" fill="#737373">
                               {v}
                             </text>
                           </g>
@@ -788,8 +788,8 @@ export function TabStudents({
                       })}
                       <polyline
                         fill="none"
-                        stroke="#94a3b8"
-                        strokeWidth="2"
+                        stroke="#a3a3a3"
+                        strokeWidth="1.5"
                         strokeDasharray="4 4"
                         points={studentHistory
                           .map((h, i) => {
@@ -801,8 +801,8 @@ export function TabStudents({
                       />
                       <polyline
                         fill="none"
-                        stroke="#2563eb"
-                        strokeWidth="2.5"
+                        stroke="#111111"
+                        strokeWidth="2"
                         points={studentHistory
                           .map((h, i) => {
                             const x = 60 + (i * 450) / Math.max(studentHistory.length - 1, 1);
@@ -816,18 +816,18 @@ export function TabStudents({
                         const y = 130 - h.score * 1.1;
                         return (
                           <g key={h.id}>
-                            <circle cx={x} cy={y} r="4" fill="#2563eb" />
+                            <circle cx={x} cy={y} r="3.5" fill="#111111" />
                             <text
                               x={x}
                               y={y - 8}
                               textAnchor="middle"
                               fontSize="11"
                               fontWeight="700"
-                              fill="#0f172a"
+                              fill="#0a0a0a"
                             >
                               {h.score}
                             </text>
-                            <text x={x} y="144" textAnchor="middle" fontSize="10" fill="#64748b">
+                            <text x={x} y="144" textAnchor="middle" fontSize="10" fill="#737373">
                               {h.weekLabel.replace(/^\d+년\s*/, '')}
                             </text>
                           </g>
@@ -1421,7 +1421,7 @@ export function TabStudents({
                   </div>
                   <div
                     className="table-wrap"
-                    style={{ maxHeight: 190, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}
+                    style={{ maxHeight: 190, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 2 }}
                   >
                     <table className="table">
                       <thead>
@@ -1485,7 +1485,7 @@ export function TabStudents({
               <img
                 src={viewerImageUrl}
                 alt="시험지 사진"
-                style={{ maxWidth: '100%', maxHeight: '70vh', borderRadius: 8 }}
+                style={{ maxWidth: '100%', maxHeight: '70vh', borderRadius: 2 }}
               />
             </div>
           </div>

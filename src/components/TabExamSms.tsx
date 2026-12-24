@@ -200,7 +200,6 @@ export function TabExamSms(props: TabExamSmsProps) {
     failedNames: string[];
   } | null>(null);
   const [confirmBulkAll, setConfirmBulkAll] = useState(false);
-  const [showIphoneSmsHelp, setShowIphoneSmsHelp] = useState(false);
   const [savingMsgId, setSavingMsgId] = useState<string | null>(null);
   const [lesson, setLesson] = useState({ progress: '', homework: '', notes: '' });
   const [lessonStatus, setLessonStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -943,6 +942,12 @@ export function TabExamSms(props: TabExamSmsProps) {
 
   const submittedCount = examSubmissions.filter((s) => s.pages.length > 0).length;
   const analyzedCount = examSubmissions.filter((s) => isAnalyzedSubmission(s)).length;
+  const examReady = Boolean(activeExam && activeExam.questions.length > 0);
+  const stepCounts: Record<ExamSmsSection, { done: number; total: number }> = {
+    exam: { done: examReady ? 1 : 0, total: 1 },
+    analysis: { done: analyzedCount, total: submittedCount },
+    sms: { done: weekMessageStats.sent, total: students.length },
+  };
 
   const showExamSelector = section !== 'sms' && exams.length > 0;
 
@@ -953,22 +958,32 @@ export function TabExamSms(props: TabExamSmsProps) {
 
   return (
     <div className="stack-md" data-section={section}>
-      {/* ============ 고정 3 서브메뉴: 시험 / 분석 / 문자 ============ */}
-      <div className="segmented" role="tablist" aria-label="시험·분석·문자">
-        {SECTION_ITEMS.map((item) => (
-          <button
-            key={item.section}
-            id={`exam-subnav-${item.section}`}
-            type="button"
-            role="tab"
-            aria-selected={section === item.section}
-            className={`segmented-btn ${section === item.section ? 'active' : ''}`}
-            onClick={() => onSectionChange(item.section)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      {/* ============ 1줄 단계 진행 바: 1 시험 → 2 분석 → 3 문자 ============ */}
+      <nav className="step-bar" role="tablist" aria-label="시험·분석·문자 진행 단계">
+        {SECTION_ITEMS.map((item, idx) => {
+          const { done, total } = stepCounts[item.section];
+          const complete = total > 0 && done >= total;
+          return (
+            <button
+              key={item.section}
+              id={`exam-subnav-${item.section}`}
+              type="button"
+              role="tab"
+              aria-selected={section === item.section}
+              className={`step-item${section === item.section ? ' active' : ''}${complete ? ' done' : ''}`}
+              onClick={() => onSectionChange(item.section)}
+            >
+              <span className="step-index tabular" aria-hidden="true">
+                {idx + 1}
+              </span>
+              <span className="step-label">{item.label}</span>
+              <span className="step-count tabular">
+                {done}/{total}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
 
       {/* 시험 선택 (시험·분석 영역) */}
       {showExamSelector && (
@@ -1476,21 +1491,17 @@ export function TabExamSms(props: TabExamSmsProps) {
               </div>
             </div>
 
-            {/* 학생별 제출 · 풀이 분석 */}
-            <div className="card">
+            {/* 학생별 제출 · 풀이 분석 — 풀위드 리스트 */}
+            <div className="list-card">
               <div className="card-head">
                 <div>
-                  <h3 className="card-title">
-                    학생별 제출 · 풀이 분석
-                  </h3>
+                  <h3 className="card-title">학생별 제출 · 풀이 분석</h3>
                   <p className="card-sub">
-                    시험지를 올린 학생은 [풀이 분석]으로 오답 원인과 취약 단원을 확인하고, 직접 고쳐 저장할 수
-                    있습니다.
+                    시험지를 올린 학생은 [풀이 분석]으로 오답 원인과 취약 단원을 확인할 수 있습니다.
                   </p>
                 </div>
               </div>
-              <div className="card-body stack-md" style={{ paddingTop: 8 }}>
-                {students.length === 0 ? (
+              {students.length === 0 ? (
                   <div className="empty" style={{ padding: '24px 12px' }}>
                     <div className="empty-title" style={{ fontSize: 13.5 }}>
                       등록된 학생이 없습니다
@@ -1523,7 +1534,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                     const analyzed = isAnalyzedSubmission(sub);
 
                     return (
-                      <div key={st.id} className="card card-pad stack-sm" data-analysis-card={st.id}>
+                      <div key={st.id} className="list-item stack-sm" data-analysis-card={st.id}>
                         <div className="row-between" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                             <span style={{ fontSize: 15, fontWeight: 700 }}>{st.name}</span>
@@ -1579,7 +1590,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                               <button
                                 id={`run-analysis-${st.id}`}
                                 type="button"
-                                className="btn btn-soft btn-sm sms-ai-run-btn"
+                                className={`btn btn-sm sms-ai-run-btn ${analyzed ? 'btn-secondary' : 'btn-primary'}`}
                                 onClick={() => handleRunAnalysis(st.id)}
                                 disabled={runningAnalysisId === st.id}
                               >
@@ -1766,7 +1777,6 @@ export function TabExamSms(props: TabExamSmsProps) {
                     );
                   })
                 )}
-              </div>
             </div>
           </div>
         ))}
@@ -1844,84 +1854,100 @@ export function TabExamSms(props: TabExamSmsProps) {
               </label>
             </div>
 
-            {/* 기본 숙제 문구 — 오늘 숙제가 비어 있을 때 문자에 대신 적용 */}
-            <div className="default-homework-box" id="default-homework-box">
-              <div
-                className="row"
-                style={{ alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}
-              >
-                <label className="field" style={{ flex: '1 1 240px' }}>
-                  <span className="field-label">기본 숙제 문구</span>
-                  <input
-                    id="default-homework-input"
-                    className="input"
-                    placeholder="예: 미적분 워크북 p.64~71 (오답 재풀이 포함)"
-                    value={defaultHomework}
-                    onChange={(e) => updateDefaultHomework(e.target.value)}
-                    onBlur={() => {
-                      if (defaultHomeworkTimer.current) clearTimeout(defaultHomeworkTimer.current);
-                      void persistDefaultHomework();
-                    }}
-                  />
-                </label>
-                <div className="default-homework-status">
-                  {defaultHomeworkStatus === 'saved' && (
-                    <span id="default-homework-saved-flag" className="saved-flag">
-                      <Check size={13} /> 저장됨
-                    </span>
-                  )}
-                  {defaultHomeworkStatus === 'saving' && <span className="dirty-flag">저장 중…</span>}
-                  <button
-                    id="default-homework-save-btn"
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => {
-                      if (defaultHomeworkTimer.current) clearTimeout(defaultHomeworkTimer.current);
-                      void persistDefaultHomework();
-                    }}
-                    disabled={defaultHomeworkStatus === 'saving'}
-                  >
-                    <Save size={13} /> 기본 문구 저장
-                  </button>
+            {/* 기본 숙제 문구 — 접어 둔 보조 입력 */}
+            <details className="fold" id="default-homework-box">
+              <summary>
+                <span className="fold-summary-main">
+                  기본 숙제 문구
+                  {defaultHomework.trim() ? (
+                    <span className="fold-hint">· {defaultHomework.trim()}</span>
+                  ) : null}
+                </span>
+                <ChevronDown size={15} className="fold-chevron" />
+              </summary>
+              <div className="fold-body">
+                <div
+                  className="row"
+                  style={{ alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}
+                >
+                  <label className="field" style={{ flex: '1 1 240px' }}>
+                    <span className="field-label">기본 숙제 문구</span>
+                    <input
+                      id="default-homework-input"
+                      className="input"
+                      placeholder="예: 미적분 워크북 p.64~71 (오답 재풀이 포함)"
+                      value={defaultHomework}
+                      onChange={(e) => updateDefaultHomework(e.target.value)}
+                      onBlur={() => {
+                        if (defaultHomeworkTimer.current) clearTimeout(defaultHomeworkTimer.current);
+                        void persistDefaultHomework();
+                      }}
+                    />
+                  </label>
+                  <div className="default-homework-status">
+                    {defaultHomeworkStatus === 'saved' && (
+                      <span id="default-homework-saved-flag" className="saved-flag">
+                        <Check size={13} /> 저장됨
+                      </span>
+                    )}
+                    {defaultHomeworkStatus === 'saving' && <span className="dirty-flag">저장 중…</span>}
+                    <button
+                      id="default-homework-save-btn"
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        if (defaultHomeworkTimer.current) clearTimeout(defaultHomeworkTimer.current);
+                        void persistDefaultHomework();
+                      }}
+                      disabled={defaultHomeworkStatus === 'saving'}
+                    >
+                      <Save size={13} /> 기본 문구 저장
+                    </button>
+                  </div>
                 </div>
+                <span className="field-hint">
+                  ‘오늘 숙제’를 비워 두면 이 문구가 대신 문자에 들어갑니다. 입력하면 자동으로 저장됩니다.
+                </span>
               </div>
-              <span className="field-hint">
-                ‘오늘 숙제’를 비워 두면 이 문구가 대신 문자에 들어갑니다. 입력하면 자동으로 저장됩니다.
-              </span>
-            </div>
+            </details>
           </div>
 
-          {/* 시험 연동 안내 */}
-          <div className="info-banner" id="sms-exam-link-banner">
-            <Info size={15} />
-            {activeExam ? (
-              <span>
-                이번 주차 시험 <strong>{activeExam.title}</strong>이(가) 등록되어 있습니다. 시험지를 올려 풀이 분석까지
-                마친 학생은 점수·오답 분석이 문자에 자동으로 합쳐집니다.
-              </span>
-            ) : (
-              <span>
-                이번 주차에는 등록된 시험이 없습니다. 오늘 진도·숙제·전달사항과 학생별 메모만으로 수업 안내
-                문자를 만들 수 있습니다.
-              </span>
-            )}
-          </div>
+          {/* 보조 안내 — 접이식 (기본 접힘) */}
+          <div className="fold-stack">
+            <details className="fold" id="sms-exam-link-banner">
+              <summary>
+                <span className="fold-summary-main">
+                  <Info size={14} />
+                  {activeExam
+                    ? `시험 연동 안내 · ${activeExam.title} 연결됨`
+                    : '시험 연동 안내 · 이번 주차 시험 없음'}
+                </span>
+                <ChevronDown size={15} className="fold-chevron" />
+              </summary>
+              <div className="fold-body">
+                {activeExam ? (
+                  <span>
+                    이번 주차 시험 <strong>{activeExam.title}</strong>이(가) 등록되어 있습니다. 시험지를 올려 풀이 분석까지
+                    마친 학생은 점수·오답 분석이 문자에 자동으로 합쳐집니다.
+                  </span>
+                ) : (
+                  <span>
+                    이번 주차에는 등록된 시험이 없습니다. 오늘 진도·숙제·전달사항과 학생별 메모만으로 수업 안내
+                    문자를 만들 수 있습니다.
+                  </span>
+                )}
+              </div>
+            </details>
 
-          {/* 아이폰 문자 발송 도움말 (접이식) */}
-          <div className="sms-help-wrap">
-            <button
-              id="sms-iphone-help-toggle"
-              type="button"
-              className="sms-help-toggle"
-              aria-expanded={showIphoneSmsHelp}
-              aria-controls="sms-iphone-help-panel"
-              onClick={() => setShowIphoneSmsHelp((v) => !v)}
-            >
-              <HelpCircle size={14} /> 아이폰 문자 발송 도움말
-              <ChevronDown size={14} className={`sms-help-chevron ${showIphoneSmsHelp ? 'open' : ''}`} />
-            </button>
-            {showIphoneSmsHelp && (
-              <div className="sms-help-panel" id="sms-iphone-help-panel">
+            <details className="fold" id="sms-iphone-help">
+              <summary id="sms-iphone-help-toggle">
+                <span className="fold-summary-main">
+                  <HelpCircle size={14} />
+                  아이폰 문자 발송 도움말
+                </span>
+                <ChevronDown size={15} className="fold-chevron" />
+              </summary>
+              <div className="fold-body" id="sms-iphone-help-panel">
                 <div>
                   <strong>&lsquo;전송 안 됨&rsquo;(RCS)이 뜰 때</strong> — 설정 &gt; 앱 &gt; 메시지 &gt;{' '}
                   <b>RCS 메시지 끄기</b>
@@ -1931,7 +1957,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                   &lsquo;새로운 대화 시작&rsquo;에서 <b>본인 전화번호 선택</b>
                 </div>
               </div>
-            )}
+            </details>
           </div>
 
           {/* 전체 문자 일괄 만들기 */}
@@ -2107,11 +2133,14 @@ export function TabExamSms(props: TabExamSmsProps) {
               </button>
             </div>
           ) : (
-            smsStudents.map((st) => {
+            <div className="list-card" id="sms-student-list">
+              {smsStudents.map((st) => {
               const sub = examSubmissions.find((s) => s.studentId === st.id);
               const msg = findWeekMessage(st.id, sub);
               const draftText = draftEdits[st.id] ?? msg?.draftText ?? '';
               const examLinked = Boolean(sub && (sub.analyses.length > 0 || sub.score !== null));
+              const hasSheets = Boolean(sub && sub.pages.length > 0);
+              const analyzedSub = hasSheets && isAnalyzedSubmission(sub);
               const hasHold = sub?.analyses.some(
                 (a) => a.status === 'HOLD_ILLEGIBLE' || a.errorType === '판독 보류'
               );
@@ -2123,14 +2152,14 @@ export function TabExamSms(props: TabExamSmsProps) {
               const weakUnits = examLinked ? getWeakUnits(activeExam, sub?.analyses ?? []) : [];
 
               return (
-                <div key={st.id} className="card" data-student-card={st.id}>
-                  <div className="card-head" style={{ alignItems: 'center' }}>
+                <div key={st.id} className="list-item stack-md" data-student-card={st.id}>
+                  <div className="list-item-head">
                     <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 15, fontWeight: 700 }}>{st.name}</span>
                       {sub?.score !== null && sub?.score !== undefined && (
                         <span
                           className="tabular"
-                          style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--blue)' }}
+                          style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-strong)' }}
                         >
                           {sub.score}점
                         </span>
@@ -2138,6 +2167,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                       <span className="tabular" style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
                         {st.parentPhone || '연락처 없음'}
                       </span>
+                      {hasSheets && <span className="pill tabular">{sub!.pages.length}장</span>}
                       {msg?.sentConfirmed ? (
                         <span className="pill pill-green">
                           <CheckCircle2 size={12} /> 보냄 확인
@@ -2149,10 +2179,10 @@ export function TabExamSms(props: TabExamSmsProps) {
                         <span className="pill pill-blue">
                           <Link2 size={12} /> 시험 결과 연동
                         </span>
-                      ) : activeExam && !sub ? (
-                        <span className="pill">시험지 미제출</span>
-                      ) : activeExam && sub ? (
+                      ) : activeExam && hasSheets ? (
                         <span className="pill">분석 전</span>
+                      ) : activeExam ? (
+                        <span className="pill">시험지 미제출</span>
                       ) : null}
                       {hasHold && (
                         <span className="pill pill-red">
@@ -2161,26 +2191,61 @@ export function TabExamSms(props: TabExamSmsProps) {
                       )}
                     </div>
 
-                    <button
-                      id={`generate-sms-${st.id}`}
-                      type="button"
-                      className="btn btn-soft btn-sm sms-ai-run-btn"
-                      onClick={() => handleGenerateSms(st.id)}
-                      disabled={bulkRunning || runningStudentId === st.id}
-                    >
-                      {runningStudentId === st.id ? (
-                        <>
-                          <RefreshCw size={13} className="spin" /> 생성 중…
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles size={13} /> {msg ? '다시 생성' : '문자 생성'}
-                        </>
+                    <div className="row sms-row-actions" style={{ gap: 6 }}>
+                      {hasSheets && (
+                        <button
+                          id={`sms-run-analysis-${st.id}`}
+                          type="button"
+                          data-run-analysis={st.id}
+                          className={`btn btn-sm ${analyzedSub ? 'btn-secondary' : 'btn-primary'}`}
+                          onClick={() => handleRunAnalysis(st.id)}
+                          disabled={runningAnalysisId === st.id || bulkRunning}
+                        >
+                          {runningAnalysisId === st.id ? (
+                            <>
+                              <RefreshCw size={13} className="spin" /> 분석 중…
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles size={13} /> {analyzedSub ? '다시 분석' : '풀이 분석'}
+                            </>
+                          )}
+                        </button>
                       )}
-                    </button>
+                      {!hasSheets && activeExam && (
+                        <button
+                          id={`sms-upload-sheet-${st.id}`}
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => startUploadForStudent(st.id)}
+                          disabled={bulkRunning}
+                        >
+                          <Camera size={13} /> 시험지 올리기
+                        </button>
+                      )}
+                      <button
+                        id={`generate-sms-${st.id}`}
+                        type="button"
+                        className={`btn btn-sm sms-ai-run-btn ${
+                          hasSheets && !analyzedSub ? 'btn-secondary' : 'btn-primary'
+                        }`}
+                        onClick={() => handleGenerateSms(st.id)}
+                        disabled={bulkRunning || runningStudentId === st.id}
+                      >
+                        {runningStudentId === st.id ? (
+                          <>
+                            <RefreshCw size={13} className="spin" /> 생성 중…
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles size={13} /> {msg ? '다시 만들기' : '문자 만들기'}
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="card-body stack-md" style={{ paddingTop: 14 }}>
+                  <div className="stack-md">
                     {examLinked && sub && (
                       <div className="linked-box">
                         <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-2)' }}>
@@ -2295,7 +2360,8 @@ export function TabExamSms(props: TabExamSmsProps) {
                   </div>
                 </div>
               );
-            })
+              })}
+            </div>
           )}
         </div>
       )}

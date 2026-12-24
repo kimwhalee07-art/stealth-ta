@@ -194,7 +194,7 @@ export function TabInsights({
       <div className="card">
         <div className="card-head">
           <div className="row" style={{ gap: 8 }}>
-            <Filter size={15} color="var(--blue)" />
+            <Filter size={15} color="var(--text-3)" />
             <h2 className="card-title">오답 원인별 학생</h2>
           </div>
           <div className="habit-chip-row" role="group" aria-label="오답 원인 필터">

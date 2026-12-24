@@ -326,8 +326,8 @@ export function TabHome({
                   onClick={() => onSelectClass(cls.id)}
                   style={{
                     cursor: 'pointer',
-                    borderColor: isSelected ? 'var(--blue)' : 'var(--border)',
-                    boxShadow: isSelected ? '0 0 0 1px var(--blue)' : 'var(--shadow-xs)',
+                    borderColor: isSelected ? 'var(--text-strong)' : 'var(--border)',
+                    boxShadow: 'none',
                   }}
                 >
                   <div className="row-between" style={{ marginBottom: 6 }}>
@@ -351,7 +351,7 @@ export function TabHome({
                       gridTemplateColumns: 'repeat(3, 1fr)',
                       gap: 8,
                       paddingTop: 12,
-                      borderTop: '1px solid var(--surface-2)',
+                      borderTop: '1px solid var(--border)',
                     }}
                   >
                     <div>
@@ -373,7 +373,7 @@ export function TabHome({
                         style={{
                           fontSize: 14.5,
                           fontWeight: 700,
-                          color: clsUnsent > 0 ? 'var(--blue)' : 'var(--green)',
+                          color: clsUnsent > 0 ? 'var(--amber)' : 'var(--green)',
                         }}
                       >
                         {clsUnsent}명

@@ -47,25 +47,25 @@ function buildResetEmailHtml(resetUrl: string): string {
   return `<!doctype html>
 <html lang="ko">
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /></head>
-<body style="margin:0;padding:0;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',Arial,sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;padding:32px 16px;">
+<body style="margin:0;padding:0;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;padding:32px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:460px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:460px;background:#ffffff;border:1px solid #e5e5e5;border-radius:2px;">
           <tr>
             <td style="padding:32px;">
-              <div style="font-size:13px;font-weight:700;color:#2563eb;letter-spacing:-0.01em;">강의 운영</div>
-              <h1 style="margin:12px 0 0;font-size:21px;line-height:1.35;color:#0f172a;letter-spacing:-0.02em;">비밀번호 다시 설정하기</h1>
-              <p style="margin:14px 0 0;font-size:14px;line-height:1.65;color:#475569;">안녕하세요.<br />아래 버튼을 눌러 새 비밀번호를 설정해 주세요.</p>
+              <div style="font-size:13px;font-weight:700;color:#111111;letter-spacing:-0.01em;">강의 운영</div>
+              <h1 style="margin:12px 0 0;font-size:21px;line-height:1.35;color:#0a0a0a;letter-spacing:-0.02em;">비밀번호 다시 설정하기</h1>
+              <p style="margin:14px 0 0;font-size:14px;line-height:1.65;color:#525252;">안녕하세요.<br />아래 버튼을 눌러 새 비밀번호를 설정해 주세요.</p>
               <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:24px;">
                 <tr>
-                  <td style="border-radius:8px;background:#2563eb;">
-                    <a href="${safeUrl}" style="display:inline-block;padding:13px 22px;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:8px;">비밀번호 다시 설정하기</a>
+                  <td style="border-radius:4px;background:#111111;">
+                    <a href="${safeUrl}" style="display:inline-block;padding:13px 22px;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:4px;">비밀번호 다시 설정하기</a>
                   </td>
                 </tr>
               </table>
-              <p style="margin:24px 0 0;font-size:12.5px;line-height:1.6;color:#64748b;">버튼이 눌리지 않으면 아래 주소를 브라우저 주소창에 붙여넣어 주세요.<br /><a href="${safeUrl}" style="color:#2563eb;word-break:break-all;">${safeUrl}</a></p>
-              <p style="margin:20px 0 0;padding-top:16px;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.6;color:#94a3b8;">이 링크는 한 번만 사용할 수 있으며, 일정 시간이 지나면 만료됩니다.<br />본인이 요청하지 않으셨다면 이 메일을 무시하셔도 됩니다. 비밀번호는 변경되지 않습니다.</p>
+              <p style="margin:24px 0 0;font-size:12.5px;line-height:1.6;color:#737373;">버튼이 눌리지 않으면 아래 주소를 브라우저 주소창에 붙여넣어 주세요.<br /><a href="${safeUrl}" style="color:#111111;word-break:break-all;">${safeUrl}</a></p>
+              <p style="margin:20px 0 0;padding-top:16px;border-top:1px solid #e5e5e5;font-size:12px;line-height:1.6;color:#737373;">이 링크는 한 번만 사용할 수 있으며, 일정 시간이 지나면 만료됩니다.<br />본인이 요청하지 않으셨다면 이 메일을 무시하셔도 됩니다. 비밀번호는 변경되지 않습니다.</p>
             </td>
           </tr>
         </table>

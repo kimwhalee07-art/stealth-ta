@@ -34,7 +34,7 @@ export function TermsModal({ onClose }: TermsModalProps) {
             style={{
               padding: 12,
               background: 'var(--surface-3)',
-              borderRadius: 8,
+              borderRadius: 2,
               border: '1px solid var(--border)',
               fontWeight: 600,
               fontSize: 13,
