@@ -11,7 +11,7 @@ import {
   Users,
 } from 'lucide-react';
 import { AuthGate } from './AuthGate';
-import { SettingsModal } from './SettingsModal';
+import { SettingsModal, SettingsTab } from './SettingsModal';
 import { ExamSmsSection, TabExamSms } from './TabExamSms';
 import { TabHome } from './TabHome';
 import { TabInsights } from './TabInsights';
@@ -46,6 +46,7 @@ export function StealthTaApp() {
   const [focusedStudentId, setFocusedStudentId] = useState<string | undefined>(undefined);
 
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('sms');
   const [showTerms, setShowTerms] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -170,6 +171,11 @@ export function StealthTaApp() {
     }
   }
 
+  function openSettings(tab: SettingsTab = 'sms') {
+    setSettingsInitialTab(tab);
+    setShowSettings(true);
+  }
+
   async function handleSaveSettings(next: Partial<TeacherSettings>) {
     const res = await fetch('/api/settings', {
       method: 'PUT',
@@ -284,7 +290,7 @@ export function StealthTaApp() {
               id="topbar-settings-btn"
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => setShowSettings(true)}
+              onClick={() => openSettings('sms')}
             >
               <Settings size={14} /> 설정
             </button>
@@ -382,6 +388,7 @@ export function StealthTaApp() {
               setFilterUnsent(false);
               setFilterWarnings(false);
             }}
+            onOpenSettings={() => openSettings('sms')}
             onRefresh={loadWorkspace}
             onToast={showToast}
           />
@@ -457,6 +464,8 @@ export function StealthTaApp() {
       {showSettings && (
         <SettingsModal
           settings={workspace.settings}
+          initialTab={settingsInitialTab}
+          teacherEmail={session.email}
           onClose={() => setShowSettings(false)}
           onSave={handleSaveSettings}
           onLogout={handleLogout}

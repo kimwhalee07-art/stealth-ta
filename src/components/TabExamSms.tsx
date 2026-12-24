@@ -68,6 +68,7 @@ interface TabExamSmsProps {
   onSectionChange: (section: ExamSmsSection) => void;
   onSelectWeek: (weekKey: string) => void;
   onClearFilters: () => void;
+  onOpenSettings?: () => void;
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
 }
@@ -171,6 +172,7 @@ export function TabExamSms(props: TabExamSmsProps) {
     onSectionChange,
     onSelectWeek,
     onClearFilters,
+    onOpenSettings,
     onRefresh,
     onToast,
   } = props;
@@ -1937,6 +1939,18 @@ export function TabExamSms(props: TabExamSmsProps) {
       {/* ==================== ③ 문자 (시험 유무와 무관하게 독립 동작) ==================== */}
       {section === 'sms' && (
         <div className="stack-md">
+          {onOpenSettings && (
+            <div className="sms-settings-row">
+              <button
+                id="open-sms-settings-btn"
+                type="button"
+                className="sms-settings-link"
+                onClick={onOpenSettings}
+              >
+                문자 설정 →
+              </button>
+            </div>
+          )}
           {/* 주차별 수업 전달사항 */}
           <div className="card card-pad stack-md">
             <div className="row-between">

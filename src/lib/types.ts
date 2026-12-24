@@ -32,15 +32,32 @@ export interface SmsOptions {
   includeScore: boolean;
   includeWrongItems: boolean;
   includeNextHomework: boolean;
+  /** @deprecated 실무체 고정 — 기존 데이터 호환용으로만 유지 */
   includeEncouragement: boolean;
   includeClassAverage: boolean;
+  /** 반 전체 분석 문단 포함 (기본 true) */
+  includeClassAnalysis: boolean;
+  /** 개인화 분석 문단 포함 (기본 true) */
+  includePersonalAnalysis: boolean;
+  /** 이전 주차 흐름 포함 (기본 true) */
+  includePreviousHistory: boolean;
+  /** 개별 메모(메모1) 포함 (기본 true) */
+  includeMemo1: boolean;
 }
 
 export interface TeacherSettings {
   subjectPreset: SubjectPreset;
+  /** @deprecated 실무체 고정 — 기존 데이터 호환용으로만 유지 */
   toneSamples: string[];
   smsOptions: SmsOptions;
+  /** 기본 숙제 문구 — 설정 '고정 숙제'와 같은 필드 */
   defaultNextHomework: string;
+  /** 문자 첫 줄에 표기할 학원명 (비우면 생략) */
+  academyName: string;
+  /** 문자 첫 줄 끝에 표기할 강사명 (비우면 생략) */
+  instructorName: string;
+  /** 매주 문자 끝에 붙일 고정 전달사항 (비우면 생략) */
+  defaultNotice: string;
   /** 반 정답률 4구간 임계값 (기존 sms_options JSON 안에 함께 저장 — DB 스키마 변경 없음) */
   difficultyThresholds: DifficultyThresholds;
   updatedAt: string;

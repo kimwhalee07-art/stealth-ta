@@ -315,7 +315,7 @@ export async function analyzeSolutionCauses(params: {
 
 /** 이모지·장식용 특수 기호 (모델이 혹시 출력해도 문자에 남지 않도록 안전 제거) */
 const EMOJI_ORNAMENT_REGEX =
-  /[\u{1F000}-\u{1FAFF}\u{1F1E6}-\u{1F1FF}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{2460}-\u{24FF}\u{25A0}-\u{25FF}\u{2600}-\u{27BF}\u{2900}-\u{297F}\u{2B00}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{FE0F}\u{200D}]/gu;
+  /[\u{1F000}-\u{1FAFF}\u{1F1E6}-\u{1F1FF}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{2460}-\u{24FF}\u{25A0}-\u{25CA}\u{25CC}-\u{25FF}\u{2600}-\u{27BF}\u{2900}-\u{297F}\u{2B00}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{FE0F}\u{200D}]/gu;
 
 /** 과한 부사·과장 표현 — 단어 뒤 공백/문장부호가 올 때만 제거 */
 export const EXCESSIVE_ADVERBS = [
@@ -429,6 +429,18 @@ export async function generateParentSms(params: {
 }): Promise<{ draftText: string; usedGemini: boolean; modelUsed: string }> {
   const client = getGeminiClient();
   const { smsOptions, defaultNextHomework } = params.settings;
+  const academyName = (params.settings.academyName || '').trim();
+  const instructorName = (params.settings.instructorName || '').trim();
+  const defaultNotice = (params.settings.defaultNotice || '').trim();
+  // 포함 항목 토글 — false인 항목은 프롬프트와 폴백 둘 다에서 깔끔하게 제외한다
+  const includeScore = smsOptions.includeScore !== false;
+  const includeClassAverage = smsOptions.includeClassAverage === true;
+  const includeClassAnalysis = smsOptions.includeClassAnalysis !== false;
+  const includePersonalAnalysis = smsOptions.includePersonalAnalysis !== false;
+  const includePreviousHistory = smsOptions.includePreviousHistory !== false;
+  const includeMemo1 = smsOptions.includeMemo1 !== false;
+  const includeWrongItems = smsOptions.includeWrongItems !== false;
+  const includeNextHomework = smsOptions.includeNextHomework !== false;
   const exam = params.exam || null;
   const submission = params.submission || null;
   const analyses = params.analyses || [];
@@ -452,6 +464,9 @@ export async function generateParentSms(params: {
   const subjectHint = getSubjectHint(params.subject || params.settings.subjectPreset);
   const className = (params.className || '').trim() || `${subjectName}반`;
   const modelUsed = GEMINI_MODELS.sms[0];
+  // 첫 줄 — 학원명·강사명이 비어 있으면 기존 "[반명] [이름] [주차] 수업 안내입니다." 그대로
+  const headerLine = `${academyName ? `${academyName} ` : ''}${className} ${params.student.name} ${weekLabel} 수업 안내입니다.${instructorName ? ` (${instructorName})` : ''}`;
+  const headerTemplate = `${academyName ? `${academyName} ` : ''}${className} [[STUDENT_NAME]] ${weekLabel} 수업 안내입니다.${instructorName ? ` (${instructorName})` : ''}`;
 
   const wrongItemsBase = examLinked ? analyses.filter((a) => !a.isCorrect) : [];
   const statByNumber = new Map<number, QuestionClassStat>();
@@ -503,23 +518,39 @@ export async function generateParentSms(params: {
       })
       .join('\n');
 
+    const examCoreLines: string[] = [];
+    if (examLinked && exam && submission) {
+      examCoreLines.push(`- 시험명: ${exam.title} (${exam.weekLabel})`);
+      if (includeScore) {
+        examCoreLines.push(`- 점수: ${submission.score ?? '미채점'}점 / ${submission.totalScore}점`);
+      }
+      if (includeClassAverage) {
+        examCoreLines.push(`- 반 평균: ${classAverage}점`);
+      }
+      if (includeClassAnalysis || includePersonalAnalysis) {
+        examCoreLines.push(`- 문항별 반 정답률 (채점된 제출 기준, 맞은 수/채점 수):\n${classStatsLines || '- 없음'}`);
+      }
+      if (includePersonalAnalysis && includeWrongItems) {
+        examCoreLines.push(`- [틀린 문항과 반 정답률]:\n${wrongLines || '- 없음 (틀린 문항 없음)'}`);
+      }
+    }
     const examInfoBlock =
-      examLinked && exam && submission
-        ? `- 시험명: ${exam.title} (${exam.weekLabel})
-- 점수: ${submission.score ?? '미채점'}점 / ${submission.totalScore}점 (반 평균: ${classAverage}점)
-- 문항별 반 정답률 (채점된 제출 기준, 맞은 수/채점 수):
-${classStatsLines || '- 없음'}
-- [틀린 문항과 반 정답률]:
-${wrongLines || '- 없음 (틀린 문항 없음)'}`
+      examLinked && exam && submission && examCoreLines.length > 0
+        ? examCoreLines.join('\n')
         : '- 이번 주차에는 시험 결과가 연결되어 있지 않습니다. 점수·문항 번호·오답 원인·등수 같은 시험 관련 내용을 절대 지어내지 마세요.';
 
-    const optionsBlock = `- 점수 포함: ${smsOptions.includeScore ? 'ON' : 'OFF'}
-- 틀린 문항/원인 포함: ${smsOptions.includeWrongItems ? 'ON' : 'OFF'}
-- 숙제 포함: ${smsOptions.includeNextHomework ? 'ON' : 'OFF'}`;
+    const optionsBlock = `- 점수 포함: ${includeScore ? 'ON' : 'OFF'}
+- 반 평균 포함: ${includeClassAverage ? 'ON' : 'OFF'}
+- 반 전체 분석 포함: ${includeClassAnalysis ? 'ON' : 'OFF'}
+- 개인화된 분석 포함: ${includePersonalAnalysis ? 'ON' : 'OFF'}
+- 이전 주차 흐름 포함: ${includePreviousHistory ? 'ON' : 'OFF'}
+- 개별 메모(메모1) 포함: ${includeMemo1 ? 'ON' : 'OFF'}
+- 숙제 포함: ${includeNextHomework ? 'ON' : 'OFF'}
+- 틀린 문항/원인 포함: ${includeWrongItems && includePersonalAnalysis ? 'ON' : 'OFF'}`;
 
     const previousHistoryItems = params.previousHistory || [];
-    const previousHistoryBlock =
-      previousHistoryItems.length > 0
+    const previousHistoryBlock = includePreviousHistory
+      ? previousHistoryItems.length > 0
         ? `- 이전 주차 이력 (실제 저장된 기록만. 여기 없는 내용은 절대 지어내지 마세요):\n${previousHistoryItems
             .map((h) => {
               const scorePart = h.score === null ? '미채점' : `${h.score}점`;
@@ -529,30 +560,84 @@ ${wrongLines || '- 없음 (틀린 문항 없음)'}`
               return `  · ${h.weekLabel} ${h.examTitle}: ${scorePart}${avgPart}${errPart}${unitPart}`;
             })
             .join('\n')}`
-        : '- 이전 주차 이력: 없음 (지난 시험·이전 제출에 대한 내용을 절대 지어내지 마세요)';
+        : '- 이전 주차 이력: 없음 (지난 시험·이전 제출에 대한 내용을 절대 지어내지 마세요)'
+      : '- 이전 주차 이력: 이번 문자에는 포함하지 않습니다. 지난 시험·지난주 오답·이전 주차 점수를 절대 언급하지 마세요.';
 
-    const examAnalysisBlock = examLinked
-      ? `- 반 정답률 4구간 기준(반 정답률 %): 0~${t1}% = 최상(고난도), ${t1 + 1}~${t2}% = 상(정답률이 낮은 문항), ${t2 + 1}~${t3}% = 중(오답이 나뉜 유형), ${t3 + 1}~100% = 하(기본 문항)
-
-[반 전체 분석 — 딱 1~2줄, 별도 문단]
+    const classAnalysisGuide = `[반 전체 분석 — 딱 1~2줄, 별도 문단]
 - 반 정답률이 낮은(최상·상) 단원/유형에 대한 내용만 묶어 정확히 1~2문장으로 압축하세요. 단원/유형 이름만 쓰고 난이도 라벨이나 퍼센트 수치는 쓰지 마세요.
   - 예: "이번 시험은 [단원/유형] 영역의 반 정답률이 낮아 전체 해설이 진행될 예정입니다."
   - 반 정답률이 낮은 문항이 없으면 반 전체 난이도에 대한 1문장만 쓰거나 이 문단을 생략하세요.
-- 이 문단에는 개인의 오답 원인·풀이 과정·보완 방향을 쓰지 마세요. 문항 번호(예: '4번')도 쓰지 마세요.
+- 이 문단에는 개인의 오답 원인·풀이 과정·보완 방향을 쓰지 마세요. 문항 번호(예: '4번')도 쓰지 마세요.`;
 
-[개인화된 분석 — 본문의 메인, 별도 문단으로 가장 길고 구체적으로]
+    const personalHistoryRule = includePreviousHistory
+      ? `  4) 이전 주차 이력이 있으면 가장 최근 1~2개만 짧게 언급해 흐름을 짚기. 이때 주차 표기·시험명·점수는 적힌 그대로 인용하고 임의로 바꾸거나 줄여 쓰지 마세요. 이력이 '없음'이면 이번 시험 풀이 근거만 쓰고 지난 시험·지난주 오답을 절대 지어내지 마세요.
+  5) 필요한 다음 개별 보완 방향 (다음 수업에서 무엇을 확인·보완할지, 무엇을 풀어 오면 되는지)`
+      : `  4) 필요한 다음 개별 보완 방향 (다음 수업에서 무엇을 확인·보완할지, 무엇을 풀어 오면 되는지)
+- 이전 주차·지난 시험·지난주 오답·이전 점수는 언급하지 마세요.`;
+
+    const personalAnalysisGuide = `[개인화된 분석 — 본문의 메인, 별도 문단으로 가장 길고 구체적으로]
 - [틀린 문항과 반 정답률] 데이터만 근거로 이 학생만의 풀이를 분석하세요.
   1) 어느 단원/유형에서 막혔는지
   2) 각 오답의 구체적 원인(풀이 분석: 계산 실수·조건 누락·개념 혼동·식 세우기 오류 등)
   3) 틀린 문항들에서 반복되는 오답 원인 패턴 (예: 계산 실수가 여러 문항에서 반복되는지, 개념 부족이 겹치는지)
-  4) 이전 주차 이력이 있으면 가장 최근 1~2개만 짧게 언급해 흐름을 짚기. 이때 주차 표기·시험명·점수는 적힌 그대로 인용하고 임의로 바꾸거나 줄여 쓰지 마세요. 이력이 '없음'이면 이번 시험 풀이 근거만 쓰고 지난 시험·지난주 오답을 절대 지어내지 마세요.
-  5) 필요한 다음 개별 보완 방향 (다음 수업에서 무엇을 확인·보완할지, 무엇을 풀어 오면 되는지)
+${personalHistoryRule}
 - 반 전체가 어려워한 영역에서 막힌 경우에도 반 전체 난이도 설명은 길게 늘어놓지 말고, 막힌 지점에만 집중하세요.
 - 난이도 구간 라벨('최상', '상', '중', '하')과 반 정답률 퍼센트 수치는 학부모 문자 본문에 쓰지 마세요. 필요하면 '반 전체가 어려워한 영역' 정도로만 짧게 표현하세요.
 - 판독 보류 문항은 "[단원/유형] 영역은 답안 판독이 불확실한 문항으로, 다음 수업에서 직접 확인 후 개별 피드백이 진행될 예정입니다." 흐름으로만 쓰고 원인·난이도는 추측하지 마세요.
 - 대괄호 [ ]는 출력에 쓰지 말고 단원/유형 이름과 오답 원인만 조사가 자연스럽게 이어지도록 다듬어 쓰세요.
-- 틀린 문항이 없으면 "오답 문항은 없습니다. 현재 풀이 상태를 유지하고 있습니다." 한 문장으로 쓰세요.`
-      : '';
+- 틀린 문항이 없으면 "오답 문항은 없습니다. 현재 풀이 상태를 유지하고 있습니다." 한 문장으로 쓰세요.`;
+
+    const analysisGuideSections: string[] = [];
+    if (includeClassAnalysis) analysisGuideSections.push(classAnalysisGuide);
+    if (includePersonalAnalysis && includeWrongItems) analysisGuideSections.push(personalAnalysisGuide);
+    const examAnalysisBlock =
+      examLinked && analysisGuideSections.length > 0
+        ? `- 반 정답률 4구간 기준(반 정답률 %): 0~${t1}% = 최상(고난도), ${t1 + 1}~${t2}% = 상(정답률이 낮은 문항), ${t2 + 1}~${t3}% = 중(오답이 나뉜 유형), ${t3 + 1}~100% = 하(기본 문항)\n\n${analysisGuideSections.join('\n\n')}`
+        : '';
+
+    const skeletonLines: string[] = [];
+    skeletonLines.push(`- 첫 줄: "${headerTemplate}"`);
+    if (includeNextHomework) {
+      skeletonLines.push(
+        '- 진도/숙제: "오늘 진도는 [오늘 진도]였습니다. 숙제는 [오늘 숙제]입니다." (입력이 없는 항목은 그 문장만 생략. [오늘 진도]가 받침으로 끝나면 "이었습니다"로 쓰세요. 대괄호 [ ]는 출력에 쓰지 마세요.)'
+      );
+    } else {
+      skeletonLines.push(
+        '- 진도: "오늘 진도는 [오늘 진도]였습니다." (입력이 없으면 이 문장을 생략. [오늘 진도]가 받침으로 끝나면 "이었습니다"로 쓰세요. 숙제 문장은 넣지 마세요. 대괄호 [ ]는 출력에 쓰지 마세요.)'
+      );
+    }
+    if (includeScore && includeClassAverage) {
+      skeletonLines.push(
+        '- 시험 결과(시험 연동 시에만): "이번 시험 점수는 [점수]점이며, 반 평균은 [평균]점입니다."'
+      );
+    } else if (includeScore) {
+      skeletonLines.push('- 시험 결과(시험 연동 시에만): "이번 시험 점수는 [점수]점입니다."');
+    } else if (includeClassAverage) {
+      skeletonLines.push('- 시험 결과(시험 연동 시에만): "이번 시험의 반 평균은 [평균]점입니다."');
+    }
+    if (includeClassAnalysis) {
+      skeletonLines.push('- 반 전체 분석(시험 연동 시에만, 별도 문단): 아래 [반 전체 분석] 규칙대로 딱 1~2줄.');
+    }
+    if (includePersonalAnalysis && includeWrongItems) {
+      skeletonLines.push(
+        '- 개인화된 분석(시험 연동 시에만, 별도 문단, 본문의 메인): 아래 [개인화된 분석] 규칙대로 개인 분석을 가장 구체적이고 길게.'
+      );
+    }
+    if (includeMemo1) {
+      skeletonLines.push(
+        '- 메모1·전달사항은 입력이 있을 때만 맨 뒤에 사실 위주 1~2문장으로 덧붙이세요. 없으면 넣지 마세요.'
+      );
+    } else {
+      skeletonLines.push(
+        '- 전달사항(그외)은 입력이 있을 때만 맨 뒤에 사실 위주 1~2문장으로 덧붙이세요. 개별 메모(메모1)는 문자에 넣지 마세요.'
+      );
+    }
+    if (defaultNotice) {
+      skeletonLines.push(
+        '- 고정 전달사항: 아래 "고정 전달사항" 내용을 사실 그대로 맨 마지막 문단으로 덧붙이세요. 이미 전달사항(그외)에 같은 내용이 있으면 반복하지 마세요.'
+      );
+    }
+    skeletonLines.push('- 위 골격 외의 문장(인사, 격려, 당부, 회신 요청)은 덧붙이지 마세요.');
 
     const rawPrompt = `당신은 한국 중소학원 강사의 학부모 안내 문자를 작성하는 비서입니다.
 과목 지침: ${subjectHint}
@@ -563,23 +648,17 @@ ${wrongLines || '- 없음 (틀린 문항 없음)'}`
 3. 이모지와 장식용 특수 기호를 절대 넣지 마세요.
 4. 조사(은/는, 이/가, 을/를, 에서, 으로, 이며)를 살린 완결된 한국어 문장으로만 쓰세요. '오늘 진도: ...' 같은 개조식 나열을 쓰지 마세요.
 5. '궁금한 점은 편하게 회신 주세요' 같은 회신 유도 문장을 넣지 마세요.
-6. 분량 제한은 없습니다. 다만 반 전체에 대한 분석은 딱 1~2줄로 압축하고, 개인에 대한 분석을 본문의 메인으로 충분히 구체적이고 길게 쓰세요.
+6. 분량 제한은 없습니다. 다만 반 전체에 대한 분석은 딱 1~2줄로 압축하고, 개인에 대한 분석을 본문의 메인으로 충분히 구체적이고 길게 쓰세요. 반 전체 분석·개인화 분석이 OFF이면 해당 문단은 쓰지 마세요.
 7. 종결 어미는 담백하고 자연스러운 하십시오체로 쓰세요. 딱딱한 '~진행합니다.', '~확인합니다.', '~점검합니다.', '~실시합니다.' 대신 '~진행이 필요할 것 같습니다.', '~됩니다.', '~풀어 오면 됩니다.', '~진행될 예정입니다.', '~확인하면 될 것 같습니다.' 같은 표현을 쓰세요.
 8. 문항 번호(예: '4번', '6번')는 학부모 문자 본문에 절대 쓰지 마세요.
 9. 어떤 AI 서비스명, 앱 이름, 워터마크, 광고 문구도 절대 넣지 마세요. 강사가 직접 쓴 실무 문자처럼 작성하세요.
 10. '학생'이라는 단어는 첫 줄 외에는 쓰지 마세요. 본문에서 '[[STUDENT_NAME]] 학생은', '이 학생은'처럼 '학생'을 붙이지 말고, 주어 없이 단원·풀이 내용으로 바로 서술하세요. (예: "삼각함수의 덧셈정리 영역에서는 ...", "이번 시험에서 계산 실수가 반복되어 ...") '학생'이 꼭 필요하더라도 본문 전체에서 1회를 넘기지 마세요.
-11. 첫 줄에 반명·이름·주차를 이미 적었으므로 본문에서 반명·주차를 다시 반복하지 마세요. 이번 시험은 시험명을 길게 다시 쓰지 말고 '이번 시험'으로 지칭하세요. 같은 문장 끝('~입니다')이나 '다음 수업에서'를 문단마다 기계적으로 반복하지 마세요.
+11. 첫 줄에 학원명·반명·이름·주차·강사명을 이미 적었으므로 본문에서 학원명·반명·주차·강사명을 다시 반복하지 마세요. 이번 시험은 시험명을 길게 다시 쓰지 말고 '이번 시험'으로 지칭하세요. 같은 문장 끝('~입니다')이나 '다음 수업에서'를 문단마다 기계적으로 반복하지 마세요.
 
 [문장 골격 — 이 순서와 문단 구성을 그대로 사용. 문단은 빈 줄로 구분]
-- 첫 줄: "${className} [[STUDENT_NAME]] ${weekLabel} 수업 안내입니다."
-- 진도/숙제: "오늘 진도는 [오늘 진도]였습니다. 숙제는 [오늘 숙제]입니다." (입력이 없는 항목은 그 문장만 생략. [오늘 진도]가 받침으로 끝나면 "이었습니다"로 쓰세요. 대괄호 [ ]는 출력에 쓰지 마세요.)
-- 시험 결과(시험 연동 시에만): "이번 시험 점수는 [점수]점이며, 반 평균은 [평균]점입니다."
-- 반 전체 분석(시험 연동 시에만, 별도 문단): 아래 [반 전체 분석] 규칙대로 딱 1~2줄.
-- 개인화된 분석(시험 연동 시에만, 별도 문단, 본문의 메인): 아래 [개인화된 분석] 규칙대로 개인 분석을 가장 구체적이고 길게.
-- 메모1·전달사항은 입력이 있을 때만 맨 뒤에 사실 위주 1~2문장으로 덧붙이세요. 없으면 넣지 마세요.
-- 위 골격 외의 문장(인사, 격려, 당부, 회신 요청)은 덧붙이지 마세요.
+${skeletonLines.join('\n')}
 
-[포함 항목 ON/OFF — OFF인 항목은 관련 문장을 넣지 마세요]
+[포함 항목 ON/OFF — OFF인 항목은 관련 문장·문단·정보를 절대 넣지 마세요]
 ${optionsBlock}
 
 [학생 및 수업 정보]
@@ -587,10 +666,13 @@ ${optionsBlock}
 - 과목: ${subjectName}
 - 학생명: [[STUDENT_NAME]]
 - 주차: ${weekLabel}
+- 학원명: ${academyName || '(입력 없음)'}
+- 강사명: ${instructorName || '(입력 없음)'}
 - 오늘 진도: ${progress || '(입력 없음)'}
 - 오늘 숙제: ${homework || '(입력 없음)'}
 - 전달사항(그외): ${notes || '(입력 없음)'}
-- 공개 참고 메모(메모1): ${memo1 || '없음'}
+- 고정 전달사항: ${defaultNotice || '(입력 없음)'}
+- 공개 참고 메모(메모1): ${includeMemo1 ? (memo1 || '없음') : '(이번 문자에는 포함하지 않음)'}
 ${previousHistoryBlock}
 ${examInfoBlock}
 ${examAnalysisBlock}
@@ -617,8 +699,8 @@ ${examAnalysisBlock}
   // 결정적(Deterministic) 폴백 — 무미건조 실무체(하십시오체), 인사·감정·칭찬·부사·이모지·회신 유도 0
   const paragraphs: string[] = [];
 
-  // 첫 줄
-  paragraphs.push(`${className} ${params.student.name} ${weekLabel} 수업 안내입니다.`);
+  // 첫 줄 — 학원명·강사명이 비어 있으면 기존 형식 그대로
+  paragraphs.push(headerLine);
 
   // 진도/숙제
   const lessonParts: string[] = [];
@@ -626,18 +708,21 @@ ${examAnalysisBlock}
     const p = progress.trim();
     lessonParts.push(`오늘 진도는 ${p}${pickParticle(p, '이었습니다', '였습니다')}.`);
   }
-  if (smsOptions.includeNextHomework && homework) lessonParts.push(`숙제는 ${homework}입니다.`);
+  if (includeNextHomework && homework) lessonParts.push(`숙제는 ${homework}입니다.`);
   if (lessonParts.length > 0) paragraphs.push(lessonParts.join(' '));
 
   // 시험 결과 + 반 전체 분석(1~2줄) + 개인화된 분석(메인 문단)
   if (examLinked && exam && submission) {
-    if (smsOptions.includeScore && submission.score !== null) {
-      paragraphs.push(
-        `이번 시험 점수는 ${submission.score}점이며, 반 평균은 ${classAverage}점입니다.`
-      );
+    const hasScore = includeScore && submission.score !== null;
+    if (hasScore && includeClassAverage) {
+      paragraphs.push(`이번 시험 점수는 ${submission.score}점이며, 반 평균은 ${classAverage}점입니다.`);
+    } else if (hasScore) {
+      paragraphs.push(`이번 시험 점수는 ${submission.score}점입니다.`);
+    } else if (includeClassAverage) {
+      paragraphs.push(`이번 시험의 반 평균은 ${classAverage}점입니다.`);
     }
 
-    if (smsOptions.includeWrongItems) {
+    if (includeClassAnalysis) {
       // 1) 반 전체 분석 — 딱 1~2줄로 압축 (반 정답률 낮은 단원/유형만)
       const hardUnits: string[] = [];
       for (const st of params.questionStats || []) {
@@ -656,13 +741,17 @@ ${examAnalysisBlock}
       } else if ((params.questionStats || []).length > 0) {
         paragraphs.push('이번 시험은 반 정답률이 전반적으로 높은 편이었습니다.');
       }
+    }
 
+    if (includePersonalAnalysis && includeWrongItems) {
       if (wrongItems.length === 0) {
         paragraphs.push('오답 문항은 없습니다. 현재 풀이 상태를 유지하고 있습니다.');
       } else {
         // 2) 개인화된 분석 — 별도 문단의 메인 (이 학생의 데이터만 근거로)
         const personalLines: string[] = [];
-        const prevWithScore = (params.previousHistory || []).find((h) => h.score !== null);
+        const prevWithScore = includePreviousHistory
+          ? (params.previousHistory || []).find((h) => h.score !== null)
+          : undefined;
         if (prevWithScore && submission.score !== null) {
           personalLines.push(
             `지난 ${prevWithScore.weekLabel} ${prevWithScore.examTitle}에서는 ${prevWithScore.score}점이었습니다.`
@@ -711,12 +800,15 @@ ${examAnalysisBlock}
     }
   }
 
-  // 전달사항·메모1은 있을 때만 사실 위주로 덧붙임
+  // 전달사항·메모1·고정 전달사항은 있을 때만 사실 위주로 덧붙임
   if (notes.trim()) {
     paragraphs.push(`전달사항은 다음과 같습니다. ${ensureSentenceEnd(notes)}`);
   }
-  if (memo1) {
+  if (includeMemo1 && memo1) {
     paragraphs.push(`참고로 ${ensureSentenceEnd(memo1)}`);
+  }
+  if (defaultNotice && !notes.includes(defaultNotice)) {
+    paragraphs.push(ensureSentenceEnd(defaultNotice));
   }
 
   return {

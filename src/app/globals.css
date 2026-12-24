@@ -2484,3 +2484,96 @@ a {
     flex: 1 1 auto;
   }
 }
+
+/* ==================== 설정 모달 하위 탭 (문자 | 분석 | 계정) ==================== */
+
+.settings-tabs {
+  display: flex;
+  align-items: stretch;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.settings-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-3);
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.settings-tab:hover {
+  color: var(--text);
+}
+
+.settings-tab.active {
+  color: var(--text-strong);
+  font-weight: 600;
+  border-bottom-color: var(--text-strong);
+}
+
+.settings-tab:focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: -2px;
+}
+
+.settings-inline-msg {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+/* 문자 탭 상단 '문자 설정 →' 조용한 1줄 링크 */
+.sms-settings-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: -6px 0 -6px;
+}
+
+.sms-settings-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 6px;
+  background: transparent;
+  border: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sms-settings-link:hover {
+  color: var(--text-strong);
+}
+
+.sms-settings-link:focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .settings-tabs {
+    padding: 0 12px;
+  }
+
+  .mixer-reset {
+    height: 44px;
+    min-height: 44px;
+  }
+}

@@ -56,9 +56,47 @@ const DEFAULT_SMS_OPTIONS: SmsOptions = {
   includeNextHomework: true,
   includeEncouragement: true,
   includeClassAverage: false,
+  includeClassAnalysis: true,
+  includePersonalAnalysis: true,
+  includePreviousHistory: true,
+  includeMemo1: true,
 };
 
-/** teacher_settings.sms_options JSONB 읽기 — 기존 5개 토글 + difficultyThresholds 키를 함께 담는다 */
+/** 문자 기본 정보 문자열 길이 상한 */
+const SMS_TEXT_LIMITS = {
+  academyName: 40,
+  instructorName: 30,
+  defaultNotice: 300,
+} as const;
+
+function sanitizeInlineText(raw: unknown, max: number): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  return raw.replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, max);
+}
+
+function sanitizeNoticeText(raw: unknown, max: number): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  return raw
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]{2,}/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, max);
+}
+
+/** teacher_settings.sms_options JSONB 안에 함께 저장된 학원명·강사명·고정 전달사항 읽기 */
+function readSmsTextFields(raw: unknown): { academyName: string; instructorName: string; defaultNotice: string } {
+  const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    academyName: sanitizeInlineText(r.academyName, SMS_TEXT_LIMITS.academyName) ?? '',
+    instructorName: sanitizeInlineText(r.instructorName, SMS_TEXT_LIMITS.instructorName) ?? '',
+    defaultNotice: sanitizeNoticeText(r.defaultNotice, SMS_TEXT_LIMITS.defaultNotice) ?? '',
+  };
+}
+
+/** teacher_settings.sms_options JSONB 읽기 — 기존 토글 + 새 포함 항목 토글 + difficultyThresholds 키를 함께 담는다 */
 function readSmsOptions(raw: unknown): SmsOptions {
   const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   return {
@@ -77,6 +115,20 @@ function readSmsOptions(raw: unknown): SmsOptions {
       typeof r.includeClassAverage === 'boolean'
         ? r.includeClassAverage
         : DEFAULT_SMS_OPTIONS.includeClassAverage,
+    includeClassAnalysis:
+      typeof r.includeClassAnalysis === 'boolean'
+        ? r.includeClassAnalysis
+        : DEFAULT_SMS_OPTIONS.includeClassAnalysis,
+    includePersonalAnalysis:
+      typeof r.includePersonalAnalysis === 'boolean'
+        ? r.includePersonalAnalysis
+        : DEFAULT_SMS_OPTIONS.includePersonalAnalysis,
+    includePreviousHistory:
+      typeof r.includePreviousHistory === 'boolean'
+        ? r.includePreviousHistory
+        : DEFAULT_SMS_OPTIONS.includePreviousHistory,
+    includeMemo1:
+      typeof r.includeMemo1 === 'boolean' ? r.includeMemo1 : DEFAULT_SMS_OPTIONS.includeMemo1,
   };
 }
 
@@ -96,6 +148,9 @@ function createEmptyWorkspace(teacherId: string): InternalDemoStoreState {
       toneSamples: ['', '', ''],
       smsOptions: { ...DEFAULT_SMS_OPTIONS },
       defaultNextHomework: '',
+      academyName: '',
+      instructorName: '',
+      defaultNotice: '',
       difficultyThresholds: [...DEFAULT_DIFFICULTY_THRESHOLDS],
       updatedAt: nowIso,
     },
@@ -439,6 +494,7 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
           toneSamples: Array.isArray(settingsRow.tone_samples) ? settingsRow.tone_samples : ['', '', ''],
           smsOptions: readSmsOptions(settingsRow.sms_options),
           defaultNextHomework: settingsRow.default_next_homework || '',
+          ...readSmsTextFields(settingsRow.sms_options),
           difficultyThresholds: readThresholdsFromSmsOptions(settingsRow.sms_options),
           updatedAt: settingsRow.updated_at,
         }
@@ -593,6 +649,9 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
   const normalizedSettings: TeacherSettings = {
     ...ws.settings,
     smsOptions: readSmsOptions(ws.settings.smsOptions),
+    academyName: sanitizeInlineText(ws.settings.academyName, SMS_TEXT_LIMITS.academyName) ?? '',
+    instructorName: sanitizeInlineText(ws.settings.instructorName, SMS_TEXT_LIMITS.instructorName) ?? '',
+    defaultNotice: sanitizeNoticeText(ws.settings.defaultNotice, SMS_TEXT_LIMITS.defaultNotice) ?? '',
     difficultyThresholds: normalizeThresholds(ws.settings.difficultyThresholds),
   };
   return {
@@ -621,19 +680,38 @@ export async function updateTeacherSettings(teacherId: string, next: Partial<Tea
     const { data: current } = await sb.from('teacher_settings').select('*').eq('teacher_id', teacherId).maybeSingle();
     const currentSmsOptions = readSmsOptions(current?.sms_options);
     const currentThresholds = readThresholdsFromSmsOptions(current?.sms_options);
-    const mergedSmsOptions: SmsOptions = {
+    const currentText = readSmsTextFields(current?.sms_options);
+    const booleanSmsPatch = Object.fromEntries(
+      Object.entries(next.smsOptions || {}).filter(([, value]) => typeof value === 'boolean')
+    );
+    const mergedSmsOptions: SmsOptions = readSmsOptions({
       ...currentSmsOptions,
-      ...(next.smsOptions || {}),
-    };
+      ...booleanSmsPatch,
+    });
     const mergedThresholds: DifficultyThresholds =
       next.difficultyThresholds !== undefined
         ? normalizeThresholds(next.difficultyThresholds)
         : currentThresholds;
+    const mergedAcademyName =
+      next.academyName !== undefined
+        ? (sanitizeInlineText(next.academyName, SMS_TEXT_LIMITS.academyName) ?? '')
+        : currentText.academyName;
+    const mergedInstructorName =
+      next.instructorName !== undefined
+        ? (sanitizeInlineText(next.instructorName, SMS_TEXT_LIMITS.instructorName) ?? '')
+        : currentText.instructorName;
+    const mergedDefaultNotice =
+      next.defaultNotice !== undefined
+        ? (sanitizeNoticeText(next.defaultNotice, SMS_TEXT_LIMITS.defaultNotice) ?? '')
+        : currentText.defaultNotice;
     const merged: TeacherSettings = {
       subjectPreset: (next.subjectPreset || current?.subject_preset || 'math') as SubjectPreset,
       toneSamples: next.toneSamples ?? current?.tone_samples ?? ['', '', ''],
       smsOptions: mergedSmsOptions,
       defaultNextHomework: next.defaultNextHomework ?? current?.default_next_homework ?? '',
+      academyName: mergedAcademyName,
+      instructorName: mergedInstructorName,
+      defaultNotice: mergedDefaultNotice,
       difficultyThresholds: mergedThresholds,
       updatedAt: nowIso,
     };
@@ -641,8 +719,14 @@ export async function updateTeacherSettings(teacherId: string, next: Partial<Tea
       teacher_id: teacherId,
       subject_preset: merged.subjectPreset,
       tone_samples: merged.toneSamples,
-      // 스키마 변경 없이 기존 sms_options JSONB 안에 difficultyThresholds 키를 함께 저장
-      sms_options: { ...mergedSmsOptions, difficultyThresholds: mergedThresholds },
+      // 스키마 변경 없이 기존 sms_options JSONB 안에 difficultyThresholds·문자 기본 정보 키를 함께 저장
+      sms_options: {
+        ...mergedSmsOptions,
+        difficultyThresholds: mergedThresholds,
+        academyName: mergedAcademyName,
+        instructorName: mergedInstructorName,
+        defaultNotice: mergedDefaultNotice,
+      },
       default_next_homework: merged.defaultNextHomework,
       updated_at: nowIso,
     });
@@ -650,10 +734,30 @@ export async function updateTeacherSettings(teacherId: string, next: Partial<Tea
   }
 
   const ws = getFallbackWorkspace(teacherId);
+  const booleanSmsPatch = next.smsOptions
+    ? Object.fromEntries(
+        Object.entries(next.smsOptions).filter(([, value]) => typeof value === 'boolean')
+      )
+    : null;
+  const nextSmsOptions: SmsOptions = booleanSmsPatch
+    ? readSmsOptions({ ...readSmsOptions(ws.settings.smsOptions), ...booleanSmsPatch })
+    : readSmsOptions(ws.settings.smsOptions);
   ws.settings = {
     ...ws.settings,
     ...next,
-    smsOptions: next.smsOptions ? { ...ws.settings.smsOptions, ...next.smsOptions } : ws.settings.smsOptions,
+    smsOptions: nextSmsOptions,
+    academyName:
+      next.academyName !== undefined
+        ? (sanitizeInlineText(next.academyName, SMS_TEXT_LIMITS.academyName) ?? '')
+        : sanitizeInlineText(ws.settings.academyName, SMS_TEXT_LIMITS.academyName) ?? '',
+    instructorName:
+      next.instructorName !== undefined
+        ? (sanitizeInlineText(next.instructorName, SMS_TEXT_LIMITS.instructorName) ?? '')
+        : sanitizeInlineText(ws.settings.instructorName, SMS_TEXT_LIMITS.instructorName) ?? '',
+    defaultNotice:
+      next.defaultNotice !== undefined
+        ? (sanitizeNoticeText(next.defaultNotice, SMS_TEXT_LIMITS.defaultNotice) ?? '')
+        : sanitizeNoticeText(ws.settings.defaultNotice, SMS_TEXT_LIMITS.defaultNotice) ?? '',
     difficultyThresholds:
       next.difficultyThresholds !== undefined
         ? normalizeThresholds(next.difficultyThresholds)
