@@ -2469,3 +2469,302 @@ input.roster-file-input[type='file'] {
     height: 44px;
   }
 }
+
+/* ==================== 반 정답률 구간 믹서 (모노크롬 · 직각 · 1px 실선) ==================== */
+
+.mixer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  min-width: 0;
+}
+
+.mixer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mixer-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.mixer-readout {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.mixer-reset {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 0 8px;
+  height: 28px;
+  min-height: 28px;
+  gap: 4px;
+  color: var(--text-2);
+}
+
+.mixer-reset:disabled {
+  opacity: 0.4;
+}
+
+.mixer-meter {
+  display: flex;
+  gap: 1px;
+  height: 34px;
+  border: 1px solid var(--border-dark);
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--border-dark);
+}
+
+.mixer-seg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+}
+
+.mixer-seg-label {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.mixer-seg-range {
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+  opacity: 0.82;
+}
+
+.mixer-seg-0 {
+  background: #111111;
+  color: #ffffff;
+}
+
+.mixer-seg-1 {
+  background: #525252;
+  color: #ffffff;
+}
+
+.mixer-seg-2 {
+  background: #d4d4d4;
+  color: #111111;
+}
+
+.mixer-seg-3 {
+  background: #f7f7f5;
+  color: #111111;
+}
+
+.mixer-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.mixer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  min-width: 0;
+}
+
+.mixer-row-label {
+  flex: 0 0 54px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.mixer-range {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: ew-resize;
+}
+
+.mixer-range:focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.mixer-range::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 0;
+  background: linear-gradient(
+    to right,
+    #111111 0,
+    #111111 var(--mixer-fill, 0%),
+    #e5e5e5 var(--mixer-fill, 0%),
+    #e5e5e5 100%
+  );
+}
+
+.mixer-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 24px;
+  margin-top: -11px;
+  border-radius: 1px;
+  background: #111111;
+  border: 1px solid #111111;
+  box-shadow: 0 0 0 2px #ffffff;
+  cursor: grab;
+}
+
+.mixer-range::-webkit-slider-thumb:active {
+  cursor: grabbing;
+}
+
+.mixer-range::-moz-range-track {
+  height: 2px;
+  border-radius: 0;
+  background: #e5e5e5;
+}
+
+.mixer-range::-moz-range-progress {
+  height: 2px;
+  border-radius: 0;
+  background: #111111;
+}
+
+.mixer-range::-moz-range-thumb {
+  width: 14px;
+  height: 24px;
+  border-radius: 1px;
+  background: #111111;
+  border: 1px solid #111111;
+  cursor: grab;
+}
+
+.mixer-value {
+  flex: 0 0 44px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* ==================== 문항별 반 정답률 목록 ==================== */
+
+.qrate-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.qrate-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  min-height: 44px;
+  min-width: 0;
+}
+
+.qrate-row:first-child {
+  border-top: none;
+}
+
+.qrate-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 42%;
+  min-width: 0;
+}
+
+.qrate-num {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  flex: 0 0 auto;
+}
+
+.qrate-unit {
+  font-size: 12.5px;
+  color: var(--text-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qrate-meter {
+  flex: 1 1 30%;
+  min-width: 72px;
+}
+
+.qrate-nums {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.qrate-nums strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.qrate-nums span {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.qrate-inline {
+  font-size: 11.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .mixer {
+    padding: 12px 14px 8px;
+  }
+
+  .qrate-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding: 10px 14px;
+  }
+
+  .qrate-main {
+    flex: 1 1 100%;
+  }
+
+  .qrate-meter {
+    flex: 1 1 auto;
+  }
+}

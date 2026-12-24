@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireVerifiedTeacher, safeReadJson } from '@/lib/api-guard';
 import { computeExamStatistics, generateParentSms } from '@/lib/gemini';
+import { computeQuestionClassStats, normalizeThresholds } from '@/lib/difficulty';
 import {
   getWorkspaceSnapshot,
   upsertParentMessage,
@@ -30,6 +31,8 @@ export async function POST(req: Request) {
     lessonProgress?: string;
     lessonHomework?: string;
     lessonNotes?: string;
+    /** 화면에서 방금 바꾼 반 정답률 임계값 (없으면 저장된 설정값 사용) */
+    difficultyThresholds?: number[];
   }>(req);
   if (parsed.errorResponse) return parsed.errorResponse;
   const body = parsed.data;
@@ -110,7 +113,13 @@ export async function POST(req: Request) {
     )?.memo1 ?? '';
 
   const examSubs = exam ? snapshot.submissions.filter((s) => s.examId === exam.id) : [];
-  const stats = exam ? computeExamStatistics(exam, examSubs) : { classAverage: 0 };
+  const thresholds = normalizeThresholds(
+    body.difficultyThresholds ?? snapshot.settings.difficultyThresholds
+  );
+  const questionStats = exam ? computeQuestionClassStats(exam, examSubs, thresholds) : [];
+  const stats = exam
+    ? computeExamStatistics(exam, examSubs, thresholds)
+    : { classAverage: 0 };
   const subject = classRoom.subject || snapshot.settings.subjectPreset;
 
   const smsRes = await generateParentSms({
@@ -126,6 +135,8 @@ export async function POST(req: Request) {
     lessonProgress: resolvedProgress,
     lessonHomework: resolvedHomework,
     lessonNotes: resolvedNotes,
+    difficultyThresholds: thresholds,
+    questionStats,
   });
 
   const savedMessage = await upsertParentMessage(
@@ -157,6 +168,8 @@ export async function POST(req: Request) {
       smsModel: smsRes.modelUsed,
       usedGemini: smsRes.usedGemini,
       examTitle: examLinked && exam ? exam.title : null,
+      difficultyThresholds: thresholds,
+      gradedCount: examSubs.length,
       piiAnonymized: true,
       privateMemoExcluded: true,
     },

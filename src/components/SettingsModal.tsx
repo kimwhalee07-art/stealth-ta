@@ -2,7 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import { LogOut, Save, X } from 'lucide-react';
-import { SmsOptions, SUBJECT_PRESETS, TeacherSettings } from '@/lib/types';
+import { SmsOptions, SUBJECT_PRESETS, TeacherSettings, DifficultyThresholds } from '@/lib/types';
+import { normalizeThresholds } from '@/lib/difficulty';
+import { DifficultyThresholdSlider } from './DifficultyThresholdSlider';
 
 interface SettingsModalProps {
   settings: TeacherSettings;
@@ -28,6 +30,9 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
     settings.toneSamples[2] || '',
   ]);
   const [smsOptions, setSmsOptions] = useState<SmsOptions>(settings.smsOptions);
+  const [thresholds, setThresholds] = useState<DifficultyThresholds>(() =>
+    normalizeThresholds(settings.difficultyThresholds)
+  );
   const [saving, setSaving] = useState(false);
 
   const presetIds = SUBJECT_PRESETS.map((p) => p.id);
@@ -55,6 +60,7 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
         toneSamples: samples,
         smsOptions,
         subjectPreset: subject,
+        difficultyThresholds: thresholds,
       });
       onClose();
     } finally {
@@ -134,6 +140,17 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
                   </button>
                 ))}
               </div>
+            </section>
+
+            <hr className="divider" />
+
+            {/* 반 정답률 4구간 임계값 */}
+            <section>
+              <DifficultyThresholdSlider
+                value={thresholds}
+                onChange={setThresholds}
+                idPrefix="settings"
+              />
             </section>
 
             <hr className="divider" />

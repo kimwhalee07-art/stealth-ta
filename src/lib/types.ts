@@ -21,6 +21,9 @@ export function getSubjectLabel(subject: string | null | undefined): string {
 
 export type QuestionDifficulty = '하' | '중' | '상' | '최상';
 
+/** 반 정답률 4구간 임계값 [t1, t2, t3] (0~100 정수, t1 < t2 < t3, 최소 5% 간격) — 기본 [30, 50, 70] */
+export type DifficultyThresholds = [number, number, number];
+
 export type ErrorHabitType = '계산 실수' | '개념 부족' | '백지' | '판독 보류' | '정답';
 
 export type AnalysisStatus = 'ANALYZED' | 'HOLD_ILLEGIBLE';
@@ -38,6 +41,8 @@ export interface TeacherSettings {
   toneSamples: string[];
   smsOptions: SmsOptions;
   defaultNextHomework: string;
+  /** 반 정답률 4구간 임계값 (기존 sms_options JSON 안에 함께 저장 — DB 스키마 변경 없음) */
+  difficultyThresholds: DifficultyThresholds;
   updatedAt: string;
 }
 

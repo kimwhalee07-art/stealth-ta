@@ -2,13 +2,19 @@
 
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, BarChart3, Filter } from 'lucide-react';
-import { ClassRoom, ErrorHabitType, Exam, ExamSubmission, Student } from '@/lib/types';
+import { ClassRoom, ErrorHabitType, Exam, ExamSubmission, Student, TeacherSettings } from '@/lib/types';
+import {
+  computeQuestionClassStats,
+  difficultyPillClass,
+  normalizeThresholds,
+} from '@/lib/difficulty';
 
 interface TabInsightsProps {
   activeClass: ClassRoom | null;
   students: Student[];
   exams: Exam[];
   submissions: ExamSubmission[];
+  settings: TeacherSettings;
   selectedExamId: string;
   selectedWeekLabel: string;
   onSelectExam: (examId: string) => void;
@@ -36,6 +42,7 @@ export function TabInsights({
   students,
   exams,
   submissions,
+  settings,
   selectedExamId,
   selectedWeekLabel,
   onSelectExam,
@@ -50,26 +57,34 @@ export function TabInsights({
     [activeExam, submissions]
   );
 
-  const top3Wrong = useMemo(() => {
-    if (!activeExam) return [];
-    const total = Math.max(examSubs.length, 1);
-    return activeExam.questions
-      .map((q) => {
-        const missed = examSubs.filter((s) =>
-          s.analyses.some((a) => a.questionNumber === q.questionNumber && !a.isCorrect)
-        );
-        return {
-          question: q,
-          wrongCount: missed.length,
-          wrongRate: Math.round((missed.length / total) * 100),
-          studentNames: missed
-            .map((m) => students.find((st) => st.id === m.studentId)?.name || '')
+  const t1 = settings.difficultyThresholds?.[0];
+  const t2 = settings.difficultyThresholds?.[1];
+  const t3 = settings.difficultyThresholds?.[2];
+  const thresholds = useMemo(() => normalizeThresholds([t1, t2, t3]), [t1, t2, t3]);
+
+  /** 문항별 반 정답률(맞은 수/채점 수)과 임계값 기반 난이도 라벨 — 분석 탭과 동일한 기준 */
+  const questionStats = useMemo(
+    () => computeQuestionClassStats(activeExam, examSubs, thresholds),
+    [activeExam, examSubs, thresholds]
+  );
+  const gradedStudentCount = useMemo(
+    () => questionStats.reduce((max, st) => Math.max(max, st.gradedCount), 0),
+    [questionStats]
+  );
+
+  const top3Wrong = useMemo(
+    () =>
+      [...questionStats]
+        .sort((a, b) => b.wrongCount - a.wrongCount || a.questionNumber - b.questionNumber)
+        .slice(0, 3)
+        .map((st) => ({
+          ...st,
+          studentNames: st.wrongStudentIds
+            .map((id) => students.find((s) => s.id === id)?.name || '')
             .filter(Boolean),
-        };
-      })
-      .sort((a, b) => b.wrongCount - a.wrongCount || a.question.questionNumber - b.question.questionNumber)
-      .slice(0, 3);
-  }, [activeExam, examSubs, students]);
+        })),
+    [questionStats, students]
+  );
 
   const groupedByHabit = useMemo(() => {
     const targets: ErrorHabitType[] =
@@ -137,7 +152,9 @@ export function TabInsights({
                     {item.question.questionNumber}번 문항
                   </span>
                 </div>
-                <span className="pill">{item.question.difficulty}</span>
+                <span className={difficultyPillClass(item.difficultyLabel)}>
+                  {item.difficultyLabel ?? '채점 전'}
+                </span>
               </div>
 
               <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text)' }}>
@@ -154,21 +171,18 @@ export function TabInsights({
                   }}
                 >
                   <span style={{ color: 'var(--text-3)' }}>
-                    오답률 ({item.wrongCount}/{Math.max(examSubs.length, 1)}명)
+                    반 정답률 ({item.correctCount}/{item.gradedCount}명)
                   </span>
-                  <strong
-                    className="tabular"
-                    style={{ color: item.wrongRate >= 50 ? 'var(--red)' : 'var(--blue)' }}
-                  >
-                    {item.wrongRate}%
+                  <strong className="tabular" style={{ color: 'var(--text)' }}>
+                    {item.correctRate === null ? '—' : `${item.correctRate}%`}
                   </strong>
                 </div>
                 <div className="progress-track">
                   <div
                     className="progress-fill"
                     style={{
-                      width: item.wrongRate === 0 ? '0%' : `${Math.max(item.wrongRate, 2)}%`,
-                      background: item.wrongRate >= 50 ? 'var(--red)' : 'var(--blue)',
+                      width: `${item.correctRate ?? 0}%`,
+                      background: 'var(--text-strong)',
                     }}
                   />
                 </div>
@@ -180,6 +194,46 @@ export function TabInsights({
 
               <div style={{ fontSize: 12, color: 'var(--text-3)' }}>
                 오답 학생: {item.studentNames.length > 0 ? item.studentNames.join(', ') : '없음'}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 문항별 반 정답률 */}
+      <div className="list-card" id="insights-question-rate-card">
+        <div className="card-head">
+          <h2 className="card-title">문항별 반 정답률</h2>
+          <span className="tabular" style={{ fontSize: 12, color: 'var(--text-3)' }}>
+            채점 {gradedStudentCount}명 · {thresholds.join(' / ')}%
+          </span>
+        </div>
+        <div className="qrate-list">
+          {questionStats.map((st) => (
+            <div
+              key={st.questionNumber}
+              className="qrate-row"
+              data-question-rate={st.questionNumber}
+              data-difficulty={st.difficultyLabel || ''}
+            >
+              <div className="qrate-main">
+                <span className="qrate-num tabular">{st.questionNumber}번</span>
+                <span className="qrate-unit">{st.unitName}</span>
+                <span className={difficultyPillClass(st.difficultyLabel)}>
+                  {st.difficultyLabel ?? '채점 전'}
+                </span>
+              </div>
+              <div className="qrate-meter">
+                <div className="progress-track">
+                  <div className="progress-fill" style={{ width: `${st.correctRate ?? 0}%` }} />
+                </div>
+              </div>
+              <div className="qrate-nums tabular">
+                <strong>{st.correctRate === null ? '—' : `${st.correctRate}%`}</strong>
+                <span>
+                  {st.gradedCount > 0 ? `${st.correctCount}/${st.gradedCount}명` : '채점 전'}
+                  {st.pendingCount > 0 ? ` · 판독 보류 ${st.pendingCount}` : ''}
+                </span>
               </div>
             </div>
           ))}

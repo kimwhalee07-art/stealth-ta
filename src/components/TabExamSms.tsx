@@ -24,7 +24,14 @@ import {
 } from 'lucide-react';
 import { buildSmsHref, compressExamSheetImage, formatBytes } from '@/lib/client-utils';
 import {
+  computeQuestionClassStats,
+  difficultyPillClass,
+  normalizeThresholds,
+} from '@/lib/difficulty';
+import { DifficultyThresholdSlider } from './DifficultyThresholdSlider';
+import {
   ClassRoom,
+  DifficultyThresholds,
   ErrorHabitType,
   Exam,
   ExamQuestion,
@@ -139,6 +146,10 @@ function isAnalyzedSubmission(sub: ExamSubmission | undefined): boolean {
   return sub.score !== null && sub.score >= sub.totalScore && sub.pages.length > 0;
 }
 
+function sameThresholds(a: DifficultyThresholds, b: DifficultyThresholds): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+}
+
 export function TabExamSms(props: TabExamSmsProps) {
   const {
     activeClass,
@@ -221,6 +232,19 @@ export function TabExamSms(props: TabExamSmsProps) {
   const defaultHomeworkPendingRef = useRef(false);
   const savedDefaultHomeworkRef = useRef(settings.defaultNextHomework || '');
 
+  // ---------- 반 정답률 구간 임계값 (기본 30 / 50 / 70 — 설정 sms_options JSON에 저장) ----------
+  const [thresholds, setThresholds] = useState<DifficultyThresholds>(() =>
+    normalizeThresholds(settings.difficultyThresholds)
+  );
+  const [thresholdStatus, setThresholdStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const thresholdsRef = useRef<DifficultyThresholds>(normalizeThresholds(settings.difficultyThresholds));
+  const savedThresholdsRef = useRef<DifficultyThresholds>(
+    normalizeThresholds(settings.difficultyThresholds)
+  );
+  const thresholdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const thresholdSavingRef = useRef(false);
+  const thresholdPendingRef = useRef(false);
+
   const lessonScopeKey = activeClass ? `${activeClass.id}|${selectedWeekKey}` : '';
 
   useEffect(() => {
@@ -279,9 +303,20 @@ export function TabExamSms(props: TabExamSmsProps) {
     savedDefaultHomeworkRef.current = incoming;
   }, [settings.defaultNextHomework]);
 
+  // 서버의 반 정답률 임계값이 바뀌면(저장 후 새로고침·다른 기기 변경) 편집 중이 아닐 때만 입력값을 맞춤
+  useEffect(() => {
+    const incoming = normalizeThresholds(settings.difficultyThresholds);
+    if (sameThresholds(thresholdsRef.current, savedThresholdsRef.current)) {
+      thresholdsRef.current = incoming;
+      setThresholds(incoming);
+    }
+    savedThresholdsRef.current = incoming;
+  }, [settings.difficultyThresholds]);
+
   useEffect(() => {
     return () => {
       if (defaultHomeworkTimer.current) clearTimeout(defaultHomeworkTimer.current);
+      if (thresholdTimer.current) clearTimeout(thresholdTimer.current);
     };
   }, []);
 
@@ -297,6 +332,20 @@ export function TabExamSms(props: TabExamSmsProps) {
     if (scored.length === 0) return 0;
     return Math.round((scored.reduce((a, b) => a + (b.score || 0), 0) / scored.length) * 10) / 10;
   }, [examSubmissions]);
+
+  /** 문항별 반 정답률·난이도 라벨 — 임계값(thresholds)이 바뀌면 즉시 재분류 */
+  const questionStats = useMemo(
+    () => computeQuestionClassStats(activeExam, examSubmissions, thresholds),
+    [activeExam, examSubmissions, thresholds]
+  );
+  const questionStatByNumber = useMemo(
+    () => new Map(questionStats.map((st) => [st.questionNumber, st])),
+    [questionStats]
+  );
+  const gradedStudentCount = useMemo(
+    () => questionStats.reduce((max, st) => Math.max(max, st.gradedCount), 0),
+    [questionStats]
+  );
 
   /** 이 학생의 이번 주차 문자 찾기 (시험 제출 연결 → 주차 기준 → 기존 시험 기준 순) */
   const findWeekMessage = useCallback(
@@ -444,6 +493,55 @@ export function TabExamSms(props: TabExamSmsProps) {
     defaultHomeworkTimer.current = setTimeout(() => {
       void persistDefaultHomework();
     }, 600);
+  }
+
+  // ---------- 반 정답률 구간 저장 (/api/settings difficultyThresholds) ----------
+  async function persistThresholds() {
+    const value = thresholdsRef.current;
+    if (sameThresholds(value, savedThresholdsRef.current)) {
+      if (sameThresholds(thresholdsRef.current, value)) setThresholdStatus('saved');
+      return;
+    }
+    if (thresholdSavingRef.current) {
+      thresholdPendingRef.current = true;
+      return;
+    }
+    thresholdSavingRef.current = true;
+    try {
+      setThresholdStatus('saving');
+      const res = await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ difficultyThresholds: value }),
+      });
+      if (res.ok) {
+        savedThresholdsRef.current = value;
+        if (sameThresholds(thresholdsRef.current, value)) setThresholdStatus('saved');
+        await onRefresh();
+      } else {
+        setThresholdStatus('idle');
+        onToast('반 정답률 구간을 저장하지 못했습니다. 다시 시도해 주세요.');
+      }
+    } catch {
+      setThresholdStatus('idle');
+    } finally {
+      thresholdSavingRef.current = false;
+      if (thresholdPendingRef.current) {
+        thresholdPendingRef.current = false;
+        void persistThresholds();
+      }
+    }
+  }
+
+  function handleThresholdsChange(next: DifficultyThresholds) {
+    const normalized = normalizeThresholds(next);
+    thresholdsRef.current = normalized;
+    setThresholds(normalized);
+    setThresholdStatus('idle');
+    if (thresholdTimer.current) clearTimeout(thresholdTimer.current);
+    thresholdTimer.current = setTimeout(() => {
+      void persistThresholds();
+    }, 450);
   }
 
   if (!activeClass) {
@@ -750,6 +848,7 @@ export function TabExamSms(props: TabExamSmsProps) {
           lessonProgress: lessonRef.current.progress,
           lessonHomework: lessonRef.current.homework,
           lessonNotes: lessonRef.current.notes,
+          difficultyThresholds: thresholdsRef.current,
         }),
       });
       const data = await res.json();
@@ -813,6 +912,7 @@ export function TabExamSms(props: TabExamSmsProps) {
               lessonProgress: lessonSnapshot.progress,
               lessonHomework: lessonSnapshot.homework,
               lessonNotes: lessonSnapshot.notes,
+              difficultyThresholds: thresholdsRef.current,
             }),
           });
           const data = await res.json().catch(() => null);
@@ -1359,6 +1459,69 @@ export function TabExamSms(props: TabExamSmsProps) {
               </div>
             </div>
 
+            {/* 반 정답률 구간 믹서 — 드래그하면 문항별 난이도 라벨이 즉시 바뀜 */}
+            <DifficultyThresholdSlider
+              value={thresholds}
+              onChange={handleThresholdsChange}
+              idPrefix="analysis"
+              statusSlot={
+                thresholdStatus === 'saved' ? (
+                  <span className="saved-flag" style={{ fontSize: 11.5 }}>
+                    <Check size={12} /> 저장됨
+                  </span>
+                ) : thresholdStatus === 'saving' ? (
+                  <span className="dirty-flag" style={{ fontSize: 11.5 }}>
+                    저장 중…
+                  </span>
+                ) : null
+              }
+            />
+
+            {/* 문항별 반 정답률 — 임계값 따른 난이도 라벨(최상/상/중/하) */}
+            {questionStats.length > 0 && (
+              <div className="list-card" id="analysis-question-rate-card">
+                <div className="card-head">
+                  <h3 className="card-title">문항별 반 정답률</h3>
+                  <span className="tabular" style={{ fontSize: 12, color: 'var(--text-3)' }}>
+                    채점 {gradedStudentCount}명 · {thresholds.join(' / ')}%
+                  </span>
+                </div>
+                <div className="qrate-list">
+                  {questionStats.map((st) => (
+                    <div
+                      key={st.questionNumber}
+                      className="qrate-row"
+                      data-question-rate={st.questionNumber}
+                      data-difficulty={st.difficultyLabel || ''}
+                    >
+                      <div className="qrate-main">
+                        <span className="qrate-num tabular">{st.questionNumber}번</span>
+                        <span className="qrate-unit">{st.unitName}</span>
+                        <span className={difficultyPillClass(st.difficultyLabel)}>
+                          {st.difficultyLabel ?? '채점 전'}
+                        </span>
+                      </div>
+                      <div className="qrate-meter">
+                        <div className="progress-track">
+                          <div
+                            className="progress-fill"
+                            style={{ width: `${st.correctRate ?? 0}%` }}
+                          />
+                        </div>
+                      </div>
+                      <div className="qrate-nums tabular">
+                        <strong>{st.correctRate === null ? '—' : `${st.correctRate}%`}</strong>
+                        <span>
+                          {st.gradedCount > 0 ? `${st.correctCount}/${st.gradedCount}명` : '채점 전'}
+                          {st.pendingCount > 0 ? ` · 판독 보류 ${st.pendingCount}` : ''}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* 시험지 올리기 */}
             <div className="card card-pad stack-md" id="analysis-upload-card">
               <div>
@@ -1686,23 +1849,47 @@ export function TabExamSms(props: TabExamSmsProps) {
                                 >
                                   틀린 문항 {analyses.filter((a) => !a.isCorrect).length}개
                                 </div>
-                                {analyses.map((a) => (
-                                  <div key={a.questionNumber} className="list-row">
-                                    <span
-                                      className="tabular"
-                                      style={{ fontWeight: 700, minWidth: 30, fontSize: 13 }}
-                                    >
-                                      {a.questionNumber}번
-                                    </span>
-                                    <span className={habitPillClass(a.errorType)}>{a.errorType}</span>
-                                    <span style={{ color: 'var(--text-2)', flex: 1, fontSize: 13 }}>
-                                      {a.causeSummary}
-                                      {a.studentAnswer ? (
-                                        <span style={{ color: 'var(--text-3)' }}> · 답 {a.studentAnswer}</span>
-                                      ) : null}
-                                    </span>
-                                  </div>
-                                ))}
+                                {analyses.map((a) => {
+                                  const qstat = questionStatByNumber.get(a.questionNumber);
+                                  return (
+                                    <div key={a.questionNumber} className="list-row">
+                                      <span
+                                        className="tabular"
+                                        style={{ fontWeight: 700, minWidth: 30, fontSize: 13 }}
+                                      >
+                                        {a.questionNumber}번
+                                      </span>
+                                      <span className={habitPillClass(a.errorType)}>{a.errorType}</span>
+                                      <span style={{ color: 'var(--text-2)', flex: 1, fontSize: 13 }}>
+                                        {a.causeSummary}
+                                        {a.studentAnswer ? (
+                                          <span style={{ color: 'var(--text-3)' }}>
+                                            {' '}
+                                            · 답 {a.studentAnswer}
+                                          </span>
+                                        ) : null}
+                                      </span>
+                                      {!a.isCorrect && qstat && (
+                                        <span
+                                          className="row"
+                                          style={{ gap: 5, flexShrink: 0, alignItems: 'center' }}
+                                        >
+                                          {qstat.difficultyLabel && (
+                                            <span className={difficultyPillClass(qstat.difficultyLabel)}>
+                                              {qstat.difficultyLabel}
+                                            </span>
+                                          )}
+                                          <span className="qrate-inline tabular">
+                                            반 정답률{' '}
+                                            {qstat.correctRate === null
+                                              ? '채점 전'
+                                              : `${qstat.correctRate}% (${qstat.correctCount}/${qstat.gradedCount})`}
+                                          </span>
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })}
                                 {weakUnits.length > 0 && (
                                   <div className="weak-unit-row">
                                     <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-3)' }}>

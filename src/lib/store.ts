@@ -11,14 +11,17 @@ import {
   InternalDemoStoreState,
 } from './demo-seed';
 import { isGeminiConfigured } from './gemini';
+import { DEFAULT_DIFFICULTY_THRESHOLDS, normalizeThresholds } from './difficulty';
 import {
   ClassRoom,
+  DifficultyThresholds,
   Exam,
   ExamQuestion,
   ExamSubmission,
   MAX_EXAM_SHEET_PAGES,
   ParentMessage,
   QuestionAnalysis,
+  SmsOptions,
   StorageRuntimeStatus,
   Student,
   SubjectPreset,
@@ -47,6 +50,43 @@ interface MultiTenantFallbackDb {
 
 const FALLBACK_DB_PATH = '/tmp/stealth-ta-mvp-v1.json';
 
+const DEFAULT_SMS_OPTIONS: SmsOptions = {
+  includeScore: true,
+  includeWrongItems: true,
+  includeNextHomework: true,
+  includeEncouragement: true,
+  includeClassAverage: false,
+};
+
+/** teacher_settings.sms_options JSONB 읽기 — 기존 5개 토글 + difficultyThresholds 키를 함께 담는다 */
+function readSmsOptions(raw: unknown): SmsOptions {
+  const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    includeScore: typeof r.includeScore === 'boolean' ? r.includeScore : DEFAULT_SMS_OPTIONS.includeScore,
+    includeWrongItems:
+      typeof r.includeWrongItems === 'boolean' ? r.includeWrongItems : DEFAULT_SMS_OPTIONS.includeWrongItems,
+    includeNextHomework:
+      typeof r.includeNextHomework === 'boolean'
+        ? r.includeNextHomework
+        : DEFAULT_SMS_OPTIONS.includeNextHomework,
+    includeEncouragement:
+      typeof r.includeEncouragement === 'boolean'
+        ? r.includeEncouragement
+        : DEFAULT_SMS_OPTIONS.includeEncouragement,
+    includeClassAverage:
+      typeof r.includeClassAverage === 'boolean'
+        ? r.includeClassAverage
+        : DEFAULT_SMS_OPTIONS.includeClassAverage,
+  };
+}
+
+/** teacher_settings.sms_options JSONB 안에 함께 저장된 반 정답률 임계값 읽기 (없으면 기본 [30,50,70]) */
+function readThresholdsFromSmsOptions(raw: unknown): DifficultyThresholds {
+  if (!raw || typeof raw !== 'object') return [...DEFAULT_DIFFICULTY_THRESHOLDS];
+  const value = (raw as Record<string, unknown>).difficultyThresholds;
+  return value === undefined ? [...DEFAULT_DIFFICULTY_THRESHOLDS] : normalizeThresholds(value);
+}
+
 function createEmptyWorkspace(teacherId: string): InternalDemoStoreState {
   const nowIso = new Date().toISOString();
   return {
@@ -54,14 +94,9 @@ function createEmptyWorkspace(teacherId: string): InternalDemoStoreState {
     settings: {
       subjectPreset: 'math',
       toneSamples: ['', '', ''],
-      smsOptions: {
-        includeScore: true,
-        includeWrongItems: true,
-        includeNextHomework: true,
-        includeEncouragement: true,
-        includeClassAverage: false,
-      },
+      smsOptions: { ...DEFAULT_SMS_OPTIONS },
       defaultNextHomework: '',
+      difficultyThresholds: [...DEFAULT_DIFFICULTY_THRESHOLDS],
       updatedAt: nowIso,
     },
     classes: [],
@@ -402,8 +437,9 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
       ? {
           subjectPreset: settingsRow.subject_preset as SubjectPreset,
           toneSamples: Array.isArray(settingsRow.tone_samples) ? settingsRow.tone_samples : ['', '', ''],
-          smsOptions: settingsRow.sms_options,
+          smsOptions: readSmsOptions(settingsRow.sms_options),
           defaultNextHomework: settingsRow.default_next_homework || '',
+          difficultyThresholds: readThresholdsFromSmsOptions(settingsRow.sms_options),
           updatedAt: settingsRow.updated_at,
         }
       : createEmptyWorkspace(teacherId).settings;
@@ -554,9 +590,14 @@ export async function getWorkspaceSnapshot(teacherId: string, teacherEmail: stri
 
   const ws = getFallbackWorkspace(teacherId);
   const sortedStudents = [...ws.students].sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const normalizedSettings: TeacherSettings = {
+    ...ws.settings,
+    smsOptions: readSmsOptions(ws.settings.smsOptions),
+    difficultyThresholds: normalizeThresholds(ws.settings.difficultyThresholds),
+  };
   return {
     runtime,
-    settings: ws.settings,
+    settings: normalizedSettings,
     classes: ws.classes,
     students: sortedStudents, // 메모2(privateMemos) 물리 제외!
     exams: ws.exams,
@@ -578,24 +619,30 @@ export async function updateTeacherSettings(teacherId: string, next: Partial<Tea
 
   if (sb) {
     const { data: current } = await sb.from('teacher_settings').select('*').eq('teacher_id', teacherId).maybeSingle();
+    const currentSmsOptions = readSmsOptions(current?.sms_options);
+    const currentThresholds = readThresholdsFromSmsOptions(current?.sms_options);
+    const mergedSmsOptions: SmsOptions = {
+      ...currentSmsOptions,
+      ...(next.smsOptions || {}),
+    };
+    const mergedThresholds: DifficultyThresholds =
+      next.difficultyThresholds !== undefined
+        ? normalizeThresholds(next.difficultyThresholds)
+        : currentThresholds;
     const merged: TeacherSettings = {
       subjectPreset: (next.subjectPreset || current?.subject_preset || 'math') as SubjectPreset,
       toneSamples: next.toneSamples ?? current?.tone_samples ?? ['', '', ''],
-      smsOptions: next.smsOptions ?? current?.sms_options ?? {
-        includeScore: true,
-        includeWrongItems: true,
-        includeNextHomework: true,
-        includeEncouragement: true,
-        includeClassAverage: false,
-      },
+      smsOptions: mergedSmsOptions,
       defaultNextHomework: next.defaultNextHomework ?? current?.default_next_homework ?? '',
+      difficultyThresholds: mergedThresholds,
       updatedAt: nowIso,
     };
     await sb.from('teacher_settings').upsert({
       teacher_id: teacherId,
       subject_preset: merged.subjectPreset,
       tone_samples: merged.toneSamples,
-      sms_options: merged.smsOptions,
+      // 스키마 변경 없이 기존 sms_options JSONB 안에 difficultyThresholds 키를 함께 저장
+      sms_options: { ...mergedSmsOptions, difficultyThresholds: mergedThresholds },
       default_next_homework: merged.defaultNextHomework,
       updated_at: nowIso,
     });
@@ -607,6 +654,10 @@ export async function updateTeacherSettings(teacherId: string, next: Partial<Tea
     ...ws.settings,
     ...next,
     smsOptions: next.smsOptions ? { ...ws.settings.smsOptions, ...next.smsOptions } : ws.settings.smsOptions,
+    difficultyThresholds:
+      next.difficultyThresholds !== undefined
+        ? normalizeThresholds(next.difficultyThresholds)
+        : normalizeThresholds(ws.settings.difficultyThresholds),
     updatedAt: nowIso,
   };
   persistFallbackDb();

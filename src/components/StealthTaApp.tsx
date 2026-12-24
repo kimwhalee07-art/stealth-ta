@@ -413,6 +413,7 @@ export function StealthTaApp() {
             students={classStudents}
             exams={weekExams}
             submissions={workspace.submissions}
+            settings={workspace.settings}
             selectedExamId={activeExam?.id || ''}
             selectedWeekLabel={selectedWeekLabel}
             onSelectExam={(id) => {

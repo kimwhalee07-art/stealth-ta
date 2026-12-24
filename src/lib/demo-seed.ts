@@ -89,6 +89,7 @@ export function createInitialDemoState(teacherId = DEMO_TEACHER_ID): InternalDem
         includeClassAverage: false,
       },
       defaultNextHomework: '미적분 워크북 p.64~71 (오답 문항 재풀이 포함)',
+      difficultyThresholds: [30, 50, 70],
       updatedAt: nowIso,
     },
     classes: [
