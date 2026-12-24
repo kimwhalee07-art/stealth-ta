@@ -456,6 +456,20 @@ function ensureSentenceEnd(text: string): string {
 }
 
 /**
+ * 이전 주차 이력 — 실제 저장된 점수 기록·이전 제출에서만 만든 요약.
+ * 데이터가 없으면 라우트에서 빈 배열을 넘기고, 프롬프트는 '이력 없음'으로 처리한다(지어내기 방지).
+ */
+export interface SmsPreviousHistoryItem {
+  weekKey: string;
+  weekLabel: string;
+  examTitle: string;
+  score: number | null;
+  classAverage: number | null;
+  wrongErrorTypes?: string[];
+  wrongUnits?: string[];
+}
+
+/**
  * Step 3-B: 학부모 문자 생성 (Flash-Lite급 모델 사용)
  * - 메모2(강사 비공개)는 파라미터 자체를 받지 않음 (물리 차단)
  * - 외부 API 전송 시 학생 실명·전화번호 익명 치환 후 복원
@@ -483,6 +497,8 @@ export async function generateParentSms(params: {
   difficultyThresholds?: DifficultyThresholds;
   /** 문항별 반 정답률·난이도 라벨 (라우트에서 계산해 전달) */
   questionStats?: QuestionClassStat[];
+  /** 이전 주차 시험 점수·오답 원인 이력 (실제 기록만, 최신순). 없으면 지어내지 않는다 */
+  previousHistory?: SmsPreviousHistoryItem[];
 }): Promise<{ draftText: string; usedGemini: boolean; modelUsed: string }> {
   const client = getGeminiClient();
   const { smsOptions, defaultNextHomework } = params.settings;
@@ -549,7 +565,7 @@ export async function generateParentSms(params: {
       .map((w) => {
         const unitLabel = w.unitName || '단원 미분류';
         if (w.status === 'HOLD_ILLEGIBLE' || w.errorType === '판독 보류') {
-          return `- [단원/유형: ${unitLabel}] 판독 보류(HOLD_ILLEGIBLE) — 원인·난이도 추측 금지, "${unitLabel} 영역은 답안 판독이 불확실한 문항으로, 다음 수업에서 직접 확인 후 개별 피드백을 진행합니다." 흐름으로만 쓰세요.`;
+          return `- [단원/유형: ${unitLabel}] 판독 보류(HOLD_ILLEGIBLE) — 원인·난이도 추측 금지, "${unitLabel} 영역은 답안 판독이 불확실한 문항으로, 다음 수업에서 직접 확인 후 개별 피드백이 진행될 예정입니다." 흐름으로만 쓰세요.`;
         }
         const ratePart =
           w.classCorrectRate === null
@@ -574,37 +590,63 @@ ${wrongLines || '- 없음 (틀린 문항 없음)'}`
 - 틀린 문항/원인 포함: ${smsOptions.includeWrongItems ? 'ON' : 'OFF'}
 - 숙제 포함: ${smsOptions.includeNextHomework ? 'ON' : 'OFF'}`;
 
-    const wrongTemplateBlock = examLinked
+    const previousHistoryItems = params.previousHistory || [];
+    const previousHistoryBlock =
+      previousHistoryItems.length > 0
+        ? `- 이전 주차 이력 (실제 저장된 기록만. 여기 없는 내용은 절대 지어내지 마세요):\n${previousHistoryItems
+            .map((h) => {
+              const scorePart = h.score === null ? '미채점' : `${h.score}점`;
+              const avgPart = h.classAverage === null ? '' : ` (반 평균 ${h.classAverage}점)`;
+              const errPart = h.wrongErrorTypes?.length ? ` · 오답 원인: ${h.wrongErrorTypes.join(', ')}` : '';
+              const unitPart = h.wrongUnits?.length ? ` · 오답 단원: ${h.wrongUnits.join(', ')}` : '';
+              return `  · ${h.weekLabel} ${h.examTitle}: ${scorePart}${avgPart}${errPart}${unitPart}`;
+            })
+            .join('\n')}`
+        : '- 이전 주차 이력: 없음 (지난 시험·이전 제출에 대한 내용을 절대 지어내지 마세요)';
+
+    const examAnalysisBlock = examLinked
       ? `- 반 정답률 4구간 기준(반 정답률 %): 0~${t1}% = 최상(고난도), ${t1 + 1}~${t2}% = 상(정답률이 낮은 문항), ${t2 + 1}~${t3}% = 중(오답이 나뉜 유형), ${t3 + 1}~100% = 하(기본 문항)
-- 틀린 문항은 단순 번호 나열이 아니라 **취약 단원/유형 + 이 학생의 구체적 오답 원인(풀이 분석: 계산 실수·조건 누락·개념 혼동·식 세우기 오류 등) + 반 정답률 기반 난이도 맥락**으로 연결해 문장으로 쓰세요.
-- 문항 번호(예: '4번', '6번')는 학부모 문자 본문에 절대 쓰지 마세요. 위 [이 학생의 틀린 문항과 반 정답률]은 어떤 단원·유형과 어떤 원인인지 파악하는 데만 쓰세요.
-  - 4구간 문장 틀 (라벨에 맞게, 단원/유형별로 자연스럽게 이어 쓰세요. 대괄호 [ ]는 쓰지 말고 단원/유형 이름과 오답 원인만 넣으세요. 오답 원인 문구는 조사가 자연스럽게 이어지도록 다듬어 쓰세요):
-  - 최상: "[단원/유형] 영역은 반 정답률이 낮은 고난도 문항이었으며, [오답 원인/풀이 분석]에서 막혀 다음 수업에서 전체 해설을 진행합니다."
-  - 상: "[단원/유형] 영역은 반 전체 정답률이 낮은 편인 문항이었으며, [오답 원인/풀이 분석]을 보완할 필요가 있어 다음 수업에서 풀이 과정을 다시 확인합니다."
-  - 중: "[단원/유형] 영역은 오답이 나뉜 유형으로, [오답 원인/풀이 분석] 때문에 감점이 발생하여 유사 문항으로 추가 점검을 진행합니다."
-  - 하: "[단원/유형] 영역은 반 대부분이 맞힌 기본 문항이었으나 [오답 원인/풀이 분석]으로 오답이 발생하여, 다음 수업에서 개별 보강을 진행합니다."
-  - 판독 보류: "[단원/유형] 영역은 답안 판독이 불확실한 문항으로, 다음 수업에서 직접 확인 후 개별 피드백을 진행합니다."
-  - 반 정답률이 없는 문항: 오답 원인(풀이 분석)만 사실대로 쓰세요. 추측 금지.
-- 틀린 문항이 없으면 "오답 문항은 없습니다. 현재 풀이 상태를 유지하고 있습니다."로 쓰세요.`
+
+[반 전체 분석 — 딱 1~2줄, 별도 문단]
+- 반 정답률이 낮은(최상·상) 단원/유형에 대한 내용만 묶어 정확히 1~2문장으로 압축하세요. 단원/유형 이름만 쓰고 난이도 라벨이나 퍼센트 수치는 쓰지 마세요.
+  - 예: "이번 시험은 [단원/유형] 영역의 반 정답률이 낮아 전체 해설이 진행될 예정입니다."
+  - 반 정답률이 낮은 문항이 없으면 반 전체 난이도에 대한 1문장만 쓰거나 이 문단을 생략하세요.
+- 이 문단에는 학생 개인의 오답 원인·풀이 과정·보완 방향을 쓰지 마세요. 문항 번호(예: '4번')도 쓰지 마세요.
+
+[개인화된 분석 — 본문의 메인, 별도 문단으로 가장 길고 구체적으로]
+- [이 학생의 틀린 문항과 반 정답률] 데이터만 근거로 이 학생만의 풀이를 분석하세요.
+  1) 이 학생이 어느 단원/유형에서 막혔는지
+  2) 각 오답의 구체적 원인(풀이 분석: 계산 실수·조건 누락·개념 혼동·식 세우기 오류 등)
+  3) 틀린 문항들에서 반복되는 오답 원인 패턴 (예: 계산 실수가 여러 문항에서 반복되는지, 개념 부족이 겹치는지)
+  4) 이전 주차 이력이 있으면 가장 최근 1~2개만 짧게 언급해 흐름을 짚기. 이때 주차 표기·시험명·점수는 적힌 그대로 인용하고 임의로 바꾸거나 줄여 쓰지 마세요. 이력이 '없음'이면 이번 시험 풀이 근거만 쓰고 지난 시험·지난주 오답을 절대 지어내지 마세요.
+  5) 이 학생에게 필요한 다음 개별 보완 방향 (다음 수업에서 무엇을 확인·보완할지, 무엇을 풀어 오면 되는지)
+- 반 전체가 어려워한 영역에서 이 학생이 막힌 경우에도 반 전체 난이도 설명은 길게 늘어놓지 말고, 이 학생이 막힌 지점에만 집중하세요.
+- 난이도 구간 라벨('최상', '상', '중', '하')과 반 정답률 퍼센트 수치는 학부모 문자 본문에 쓰지 마세요. 필요하면 '반 전체가 어려워한 영역' 정도로만 짧게 표현하세요.
+- 판독 보류 문항은 "[단원/유형] 영역은 답안 판독이 불확실한 문항으로, 다음 수업에서 직접 확인 후 개별 피드백이 진행될 예정입니다." 흐름으로만 쓰고 원인·난이도는 추측하지 마세요.
+- 대괄호 [ ]는 출력에 쓰지 말고 단원/유형 이름과 오답 원인만 조사가 자연스럽게 이어지도록 다듬어 쓰세요.
+- 틀린 문항이 없으면 "오답 문항은 없습니다. 현재 풀이 상태를 유지하고 있습니다." 한 문장으로 쓰세요.`
       : '';
 
     const rawPrompt = `당신은 한국 중소학원 강사의 학부모 안내 문자를 작성하는 비서입니다.
 과목 지침: ${subjectHint}
 
 [문체 — 무미건조한 실무체(하십시오체)]
-1. 인사말·감정·칭찬을 절대 넣지 마세요. '안녕하세요', '감사합니다', '수고하셨습니다', '격려 부탁드립니다' 같은 상투적 인사·맺음말을 쓰지 마세요.
+1. 인사말·감정·칭찬·격려·평가성 수식어를 절대 넣지 마세요. '안녕하세요', '감사합니다', '수고하셨습니다', '격려 부탁드립니다' 같은 상투적 인사·맺음말과 '완벽한', '뛰어난', '훌륭한' 같은 칭찬성 표현을 쓰지 마세요.
 2. 과한 부사와 과장 표현을 쓰지 마세요. (매우, 정말, 굉장히, 아주, 무척, 상당히, 훌륭하게, 탁월하게, 놀랍게도, 대단히, 완벽하게, 엄청, 너무, 진짜 등 금지)
 3. 이모지와 장식용 특수 기호를 절대 넣지 마세요.
 4. 조사(은/는, 이/가, 을/를, 에서, 으로, 이며)를 살린 완결된 한국어 문장으로만 쓰세요. '오늘 진도: ...' 같은 개조식 나열을 쓰지 마세요.
 5. '궁금한 점은 편하게 회신 주세요' 같은 회신 유도 문장을 넣지 마세요.
-6. 분량 제한은 없습니다. 전달할 사실만 담으세요.
-7. 어떤 AI 서비스명, 앱 이름, 워터마크, 광고 문구도 절대 넣지 마세요. 강사가 직접 쓴 실무 문자처럼 작성하세요.
+6. 분량 제한은 없습니다. 다만 반 전체에 대한 분석은 딱 1~2줄로 압축하고, 이 학생 개인에 대한 분석을 본문의 메인으로 충분히 구체적이고 길게 쓰세요.
+7. 종결 어미는 담백하고 자연스러운 하십시오체로 쓰세요. 딱딱한 '~진행합니다.', '~확인합니다.', '~점검합니다.', '~실시합니다.' 대신 '~진행이 필요할 것 같습니다.', '~됩니다.', '~풀어 오면 됩니다.', '~진행될 예정입니다.', '~확인하면 될 것 같습니다.' 같은 표현을 쓰세요.
+8. 문항 번호(예: '4번', '6번')는 학부모 문자 본문에 절대 쓰지 마세요.
+9. 어떤 AI 서비스명, 앱 이름, 워터마크, 광고 문구도 절대 넣지 마세요. 강사가 직접 쓴 실무 문자처럼 작성하세요.
 
-[문장 골격 — 이 순서와 문장 틀을 그대로 사용]
+[문장 골격 — 이 순서와 문단 구성을 그대로 사용. 문단은 빈 줄로 구분]
 - 첫 줄: "${className} [[STUDENT_NAME]] 학생 ${weekLabel} 수업 안내입니다."
 - 진도/숙제: "오늘 진도는 [오늘 진도]였습니다. 숙제는 [오늘 숙제]입니다." (입력이 없는 항목은 그 문장만 생략. [오늘 진도]가 받침으로 끝나면 "이었습니다"로 쓰세요. 대괄호 [ ]는 출력에 쓰지 마세요.)
 - 시험 결과(시험 연동 시에만): "이번 [시험명] 점수는 [점수]점이며, 반 평균은 [평균]점입니다."
-${wrongTemplateBlock}
+- 반 전체 분석(시험 연동 시에만, 별도 문단): 아래 [반 전체 분석] 규칙대로 딱 1~2줄.
+- 개인화된 분석(시험 연동 시에만, 별도 문단, 본문의 메인): 아래 [개인화된 분석] 규칙대로 이 학생만을 위한 분석을 가장 구체적이고 길게.
 - 메모1·전달사항은 입력이 있을 때만 맨 뒤에 사실 위주 1~2문장으로 덧붙이세요. 없으면 넣지 마세요.
 - 위 골격 외의 문장(인사, 격려, 당부, 회신 요청)은 덧붙이지 마세요.
 
@@ -620,7 +662,9 @@ ${optionsBlock}
 - 오늘 숙제: ${homework || '(입력 없음)'}
 - 전달사항(그외): ${notes || '(입력 없음)'}
 - 공개 참고 메모(메모1): ${memo1 || '없음'}
+${previousHistoryBlock}
 ${examInfoBlock}
+${examAnalysisBlock}
 
 한국어 문자 본문만 출력하세요.`;
 
@@ -656,7 +700,7 @@ ${examInfoBlock}
   if (smsOptions.includeNextHomework && homework) lessonParts.push(`숙제는 ${homework}입니다.`);
   if (lessonParts.length > 0) paragraphs.push(lessonParts.join(' '));
 
-  // 시험 결과 + 4구간 반 정답률 기반 오답 문장
+  // 시험 결과 + 반 전체 분석(1~2줄) + 개인화된 분석(메인 문단)
   if (examLinked && exam && submission) {
     if (smsOptions.includeScore && submission.score !== null) {
       paragraphs.push(
@@ -665,32 +709,72 @@ ${examInfoBlock}
     }
 
     if (smsOptions.includeWrongItems) {
+      // 1) 반 전체 분석 — 딱 1~2줄로 압축 (반 정답률 낮은 단원/유형만)
+      const hardUnits: string[] = [];
+      for (const st of params.questionStats || []) {
+        if (
+          (st.difficultyLabel === '최상' || st.difficultyLabel === '상') &&
+          st.unitName &&
+          !hardUnits.includes(st.unitName)
+        ) {
+          hardUnits.push(st.unitName);
+        }
+      }
+      if (hardUnits.length > 0) {
+        paragraphs.push(
+          `이번 시험은 ${hardUnits.slice(0, 2).join(', ')} 영역의 반 정답률이 낮아 전체 해설이 진행될 예정입니다.`
+        );
+      } else if ((params.questionStats || []).length > 0) {
+        paragraphs.push('이번 시험은 반 정답률이 전반적으로 높은 편이었습니다.');
+      }
+
       if (wrongItems.length === 0) {
         paragraphs.push('오답 문항은 없습니다. 현재 풀이 상태를 유지하고 있습니다.');
       } else {
-        const lines = wrongItems.map((w) => {
-          const errorLabel = (w.errorType || '오답').trim();
-          const cause = ensureSentenceEnd(w.causeSummary || '');
+        // 2) 개인화된 분석 — 별도 문단의 메인 (이 학생의 데이터만 근거로)
+        const personalLines: string[] = [];
+        const prevWithScore = (params.previousHistory || []).find((h) => h.score !== null);
+        if (prevWithScore && submission.score !== null) {
+          personalLines.push(
+            `지난 ${prevWithScore.weekLabel} ${prevWithScore.examTitle}에서는 ${prevWithScore.score}점이었으며, 이번 시험은 ${submission.score}점입니다.`
+          );
+        }
+        const errorCounts = new Map<string, number>();
+        for (const w of wrongItems) {
           const unitLabel = w.unitName ? `${w.unitName} 영역` : '오답 문항';
-          const causePart = cause ? ` ${cause}` : '';
           if (w.status === 'HOLD_ILLEGIBLE' || w.errorType === '판독 보류') {
-            return `${unitLabel}은 답안 판독이 불확실한 문항으로, 다음 수업에서 직접 확인 후 개별 피드백을 진행합니다.`;
+            personalLines.push(
+              `${unitLabel}은 답안 판독이 불확실한 문항으로, 다음 수업에서 직접 확인 후 개별 피드백이 진행될 예정입니다.`
+            );
+            continue;
           }
-          if (w.classDifficulty === '최상') {
-            return `${unitLabel}은 반 정답률이 낮은 고난도 문항이었으며, ${errorLabel}${pickParticle(errorLabel, '이', '가')} 원인으로 확인되어 다음 수업에서 전체 해설을 진행합니다.${causePart}`;
+          const errorLabel = (w.errorType || '오답').trim();
+          errorCounts.set(errorLabel, (errorCounts.get(errorLabel) || 0) + 1);
+          const cause = (w.causeSummary || '').trim();
+          const causePart = cause ? ` ${ensureSentenceEnd(cause)}` : '';
+          personalLines.push(
+            `${unitLabel}은 ${errorLabel}${pickParticle(errorLabel, '이', '가')} 원인으로 확인됩니다.${causePart} 다음 수업에서 이 부분의 개별 보완이 진행될 예정입니다.`
+          );
+        }
+        let dominantError = '';
+        for (const [label, count] of errorCounts) {
+          if (count >= 2 && (!dominantError || count > (errorCounts.get(dominantError) || 0))) {
+            dominantError = label;
           }
-          if (w.classDifficulty === '상') {
-            return `${unitLabel}은 반 전체 정답률이 낮은 편인 문항이었으며, 오답 원인(${errorLabel})을 보완할 필요가 있어 다음 수업에서 풀이 과정을 다시 확인합니다.${causePart}`;
-          }
-          if (w.classDifficulty === '중') {
-            return `${unitLabel}은 오답이 나뉜 유형으로, ${errorLabel}${pickParticle(errorLabel, '으로', '로')} 감점이 발생하여 유사 문항으로 추가 점검을 진행합니다.${causePart}`;
-          }
-          if (w.classDifficulty === '하') {
-            return `${unitLabel}은 반 대부분이 맞힌 기본 문항이었으나 ${errorLabel}${pickParticle(errorLabel, '으로', '로')} 오답이 발생하여, 다음 수업에서 개별 보강을 진행합니다.${causePart}`;
-          }
-          return `${unitLabel}은 ${errorLabel}${pickParticle(errorLabel, '이', '가')} 원인으로 확인되어 다음 수업에서 개별 보강을 진행합니다.${causePart}`;
-        });
-        paragraphs.push(lines.join(' '));
+        }
+        if (dominantError) {
+          personalLines.push(
+            `틀린 문항에서 ${dominantError}${pickParticle(dominantError, '이', '가')} 반복되어 이번 기간의 주요 보완 지점으로 확인됩니다.`
+          );
+        }
+        if (dominantError === '계산 실수') {
+          personalLines.push('풀이 과정을 단계별로 적으며 검산하는 습관이 필요할 것 같습니다.');
+        } else if (dominantError === '개념 부족') {
+          personalLines.push('해당 개념을 다시 정리하고 유사 문항을 풀어 오면 됩니다.');
+        } else {
+          personalLines.push('오답 문항은 다음 수업 전까지 다시 풀어 오면 됩니다.');
+        }
+        paragraphs.push(personalLines.join(' '));
       }
     }
   }

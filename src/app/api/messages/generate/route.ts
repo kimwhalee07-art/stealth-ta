@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireVerifiedTeacher, safeReadJson } from '@/lib/api-guard';
-import { computeExamStatistics, generateParentSms } from '@/lib/gemini';
+import { computeExamStatistics, generateParentSms, SmsPreviousHistoryItem } from '@/lib/gemini';
+import type { Exam, ExamSubmission } from '@/lib/types';
 import { computeQuestionClassStats, normalizeThresholds } from '@/lib/difficulty';
 import {
   getWorkspaceSnapshot,
@@ -112,6 +113,70 @@ export async function POST(req: Request) {
       (m) => m.studentId === student.id && m.weekKey === body.weekKey
     )?.memo1 ?? '';
 
+  // 이전 주차 이력 — 실제 저장된 점수 기록과 이전 제출의 오답 원인만 요약 (기록이 없으면 빈 배열: 지어내기 방지)
+  const weekKey = body.weekKey;
+  const weekKeyOrder = (key: string) => {
+    const m = /^(\d{4})-(\d{2})-W(\d{1,2})$/.exec(key);
+    return m ? Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3]) : 0;
+  };
+  const currentWeekOrder = weekKeyOrder(weekKey);
+  const summarizePriorWrongs = (priorExam: Exam | undefined, priorSub: ExamSubmission | undefined) => {
+    const wrong = (priorSub?.analyses || []).filter(
+      (a) => !a.isCorrect && a.errorType !== '판독 보류'
+    );
+    const wrongErrorTypes = Array.from(new Set(wrong.map((a) => a.errorType)));
+    const wrongUnits = Array.from(
+      new Set(
+        wrong
+          .map((a) => priorExam?.questions.find((q) => q.questionNumber === a.questionNumber)?.unitName)
+          .filter((u): u is string => Boolean(u))
+      )
+    );
+    return { wrongErrorTypes, wrongUnits };
+  };
+  const previousHistory: SmsPreviousHistoryItem[] = [];
+  const priorScoreRecords = snapshot.scoreHistory
+    .filter((h) => h.studentId === student.id && h.classId === classRoom.id && weekKeyOrder(h.weekKey) < currentWeekOrder)
+    .sort((a, b) => (a.recordedAt < b.recordedAt ? 1 : a.recordedAt > b.recordedAt ? -1 : 0));
+  for (const h of priorScoreRecords) {
+    if (previousHistory.some((it) => it.weekKey === h.weekKey)) continue;
+    const priorExam =
+      snapshot.exams.find(
+        (e) => e.classId === classRoom.id && e.weekKey === h.weekKey && e.title === h.examTitle
+      ) || snapshot.exams.find((e) => e.classId === classRoom.id && e.weekKey === h.weekKey);
+    const priorSub = priorExam
+      ? snapshot.submissions.find((s) => s.examId === priorExam.id && s.studentId === student.id)
+      : undefined;
+    previousHistory.push({
+      weekKey: h.weekKey,
+      weekLabel: h.weekLabel,
+      examTitle: h.examTitle,
+      score: h.score,
+      classAverage: h.classAverage,
+      ...summarizePriorWrongs(priorExam, priorSub),
+    });
+    if (previousHistory.length >= 2) break;
+  }
+  if (previousHistory.length === 0) {
+    // 점수 기록이 없어도 이전 주차 시험 제출이 있으면 그 점수·오답 원인만 이력으로 넘김
+    const priorExams = snapshot.exams
+      .filter((e) => e.classId === classRoom.id && weekKeyOrder(e.weekKey) < currentWeekOrder)
+      .sort((a, b) => (a.examDate < b.examDate ? 1 : -1))
+      .slice(0, 2);
+    for (const e of priorExams) {
+      const sub = snapshot.submissions.find((s) => s.examId === e.id && s.studentId === student.id);
+      if (!sub || (sub.score === null && sub.analyses.length === 0)) continue;
+      previousHistory.push({
+        weekKey: e.weekKey,
+        weekLabel: e.weekLabel,
+        examTitle: e.title,
+        score: sub.score,
+        classAverage: null,
+        ...summarizePriorWrongs(e, sub),
+      });
+    }
+  }
+
   const examSubs = exam ? snapshot.submissions.filter((s) => s.examId === exam.id) : [];
   const thresholds = normalizeThresholds(
     body.difficultyThresholds ?? snapshot.settings.difficultyThresholds
@@ -138,6 +203,7 @@ export async function POST(req: Request) {
     lessonNotes: resolvedNotes,
     difficultyThresholds: thresholds,
     questionStats,
+    previousHistory,
   });
 
   const savedMessage = await upsertParentMessage(
