@@ -416,6 +416,25 @@ a {
   color: var(--text);
 }
 
+/* 접기/펼치기 토글 (주간 테스트 표·시험 등록 카드) */
+.btn.collapse-toggle {
+  color: var(--text-3);
+  font-weight: 600;
+}
+
+.btn.collapse-toggle:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.collapse-chevron {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.btn.collapse-toggle[aria-expanded='true'] .collapse-chevron {
+  transform: rotate(180deg);
+}
+
 .btn-danger {
   background: var(--surface);
   color: var(--red);
@@ -499,6 +518,7 @@ a {
 .input,
 .select,
 .textarea {
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -511,6 +531,75 @@ a {
   color: var(--text);
   transition: border-color 0.15s ease;
   box-shadow: none;
+}
+
+/* iOS Safari는 input[type="date"]를 MenulistButton 외형으로 강제하며
+   min-width와 box-sizing(content-box)을 덮어써 padding·border만큼 카드 밖으로 넘치게 한다.
+   appearance: none으로 그 보정을 끄면 width·box-sizing·min-width가 그대로 적용되고
+   날짜 피커는 type="date"라 그대로 열린다. */
+input[type='date'],
+input[type='time'],
+input[type='datetime-local'],
+input[type='month'],
+input[type='week'] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+
+/* iOS는 날짜 값을 가운데 정렬하고(::-webkit-date-and-time-value),
+   빈 값이면 높이가 접히므로 한 줄 높이를 보장한다 */
+input[type='date']::-webkit-date-and-time-value,
+input[type='time']::-webkit-date-and-time-value,
+input[type='datetime-local']::-webkit-date-and-time-value,
+input[type='month']::-webkit-date-and-time-value,
+input[type='week']::-webkit-date-and-time-value {
+  margin: 0;
+  text-align: left;
+  min-height: 1.2em;
+  min-height: 1lh;
+}
+
+/* 데스크톱 Chromium/WebKit 날짜 입력 내부 여백 제거 (다른 input과 높이·정렬 일치) */
+input[type='date']::-webkit-datetime-edit,
+input[type='time']::-webkit-datetime-edit,
+input[type='datetime-local']::-webkit-datetime-edit,
+input[type='month']::-webkit-datetime-edit,
+input[type='week']::-webkit-datetime-edit,
+input[type='date']::-webkit-datetime-edit-fields-wrapper,
+input[type='time']::-webkit-datetime-edit-fields-wrapper,
+input[type='datetime-local']::-webkit-datetime-edit-fields-wrapper,
+input[type='month']::-webkit-datetime-edit-fields-wrapper,
+input[type='week']::-webkit-datetime-edit-fields-wrapper {
+  padding: 0;
+}
+
+input[type='date']::-webkit-calendar-picker-indicator,
+input[type='time']::-webkit-calendar-picker-indicator,
+input[type='datetime-local']::-webkit-calendar-picker-indicator,
+input[type='month']::-webkit-calendar-picker-indicator,
+input[type='week']::-webkit-calendar-picker-indicator {
+  padding-block: 0;
+  margin-block: 0;
+  cursor: pointer;
+}
+
+/* iOS WebKit은 display:block 날짜 입력의 값을 위로 붙이는 버그가 있어(WebKit #139848)
+   iOS에서만 flex로 세로 중앙 정렬을 유지한다 */
+@supports (-webkit-touch-callout: none) {
+  input[type='date'],
+  input[type='time'],
+  input[type='datetime-local'],
+  input[type='month'],
+  input[type='week'] {
+    display: flex;
+    align-items: center;
+  }
 }
 
 .select {
@@ -901,6 +990,11 @@ a {
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
   min-width: 0;
+}
+
+/* 접힌 카드 헤더는 아래 구분선을 없애 카드 테두리와 겹쳐 보이지 않게 한다 */
+.card-head.is-collapsed {
+  border-bottom-color: transparent;
 }
 
 .card-body {

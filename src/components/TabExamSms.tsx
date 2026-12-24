@@ -186,6 +186,11 @@ export function TabExamSms(props: TabExamSmsProps) {
   const [parsingPdf, setParsingPdf] = useState(false);
   const [editingQuestions, setEditingQuestions] = useState<ExamQuestion[] | null>(null);
   const [savingQuestions, setSavingQuestions] = useState(false);
+  // 시험 등록 카드 접기/펼치기 — 이미 시험이 있는 주차에서는 기본 접힘
+  const [examFormOpen, setExamFormOpen] = useState(false);
+  // 주간 테스트 문항 표 접기/펼치기 — 기본 펼침
+  const [questionsCollapsed, setQuestionsCollapsed] = useState(false);
+  const examFormExpanded = !activeExam || examFormOpen;
 
   // ---------- ② 분석 ----------
   const [uploadStudentId, setUploadStudentId] = useState<string>(students[0]?.id || '');
@@ -272,6 +277,8 @@ export function TabExamSms(props: TabExamSmsProps) {
     setEditingAnalyses({});
     setUploadStatus('');
     setEditingQuestions(null);
+    setExamFormOpen(false);
+    setQuestionsCollapsed(false);
     setBulkResult(null);
     setConfirmBulkAll(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -582,6 +589,8 @@ export function TabExamSms(props: TabExamSmsProps) {
       setPdfFile(null);
       setNewExamTitle('');
       setEditingQuestions(null);
+      setExamFormOpen(false);
+      setQuestionsCollapsed(false);
       onSelectExam(data.exam.id);
       if (data.exam.weekKey && data.exam.weekKey !== selectedWeekKey) {
         onSelectWeek(data.exam.weekKey);
@@ -594,6 +603,7 @@ export function TabExamSms(props: TabExamSmsProps) {
   }
 
   function startEditQuestions() {
+    setQuestionsCollapsed(false);
     setEditingQuestions(
       activeExam
         ? activeExam.questions.map((q) => ({ ...q }))
@@ -1114,82 +1124,99 @@ export function TabExamSms(props: TabExamSmsProps) {
       {/* ==================== ① 시험 ==================== */}
       {section === 'exam' && (
         <div className="stack-md">
-          <form onSubmit={handlePdfUpload} className="card card-pad stack-md">
-            <div>
+          <form onSubmit={handlePdfUpload} className="card card-pad stack-md" id="exam-register-card">
+            <div className="row-between" style={{ alignItems: 'center' }}>
               <h2 className="card-title">시험 등록</h2>
+              {activeExam && (
+                <button
+                  id="exam-form-toggle-btn"
+                  type="button"
+                  className="btn btn-ghost btn-sm collapse-toggle"
+                  aria-expanded={examFormExpanded}
+                  aria-controls="exam-form-fields"
+                  onClick={() => setExamFormOpen((v) => !v)}
+                >
+                  {examFormExpanded ? '접기' : '펼치기'}
+                  <ChevronDown size={15} className="collapse-chevron" aria-hidden="true" />
+                </button>
+              )}
             </div>
 
-            <div className="grid-2">
-              <label className="field">
-                <span className="field-label">시험명</span>
-                <input
-                  id="new-exam-title-input"
-                  className="input"
-                  placeholder="예: 미적분 12월 4주차 주간 테스트"
-                  value={newExamTitle}
-                  onChange={(e) => setNewExamTitle(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                <span className="field-label">시험 날짜</span>
-                <input
-                  id="new-exam-date-input"
-                  className="input tabular"
-                  type="date"
-                  value={newExamDate}
-                  onChange={(e) => setNewExamDate(e.target.value)}
-                />
-              </label>
-            </div>
+            {examFormExpanded && (
+              <div id="exam-form-fields" className="stack-md">
+                <div className="grid-2">
+                  <label className="field">
+                    <span className="field-label">시험명</span>
+                    <input
+                      id="new-exam-title-input"
+                      className="input"
+                      placeholder="예: 미적분 12월 4주차 주간 테스트"
+                      value={newExamTitle}
+                      onChange={(e) => setNewExamTitle(e.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">시험 날짜</span>
+                    <input
+                      id="new-exam-date-input"
+                      className="input tabular"
+                      type="date"
+                      value={newExamDate}
+                      onChange={(e) => setNewExamDate(e.target.value)}
+                    />
+                  </label>
+                </div>
 
-            <div className="stack-sm">
-              <span className="field-label">시험지 · 답지 PDF</span>
-              <div className="row" style={{ gap: 10, flexWrap: 'nowrap' }}>
-                <label
-                  htmlFor="exam-pdf-file-input"
-                  className="btn btn-secondary"
-                  style={{ cursor: 'pointer' }}
-                >
-                  <FileUp size={15} /> PDF 선택
-                </label>
-                <span
-                  className="field-hint"
-                  style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                >
-                  {pdfFile ? `${pdfFile.name} · ${formatBytes(pdfFile.size)}` : '선택된 파일 없음'}
-                </span>
-                <input
-                  id="exam-pdf-file-input"
-                  type="file"
-                  accept="application/pdf"
-                  onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
-                  style={{ display: 'none' }}
-                />
+                <div className="stack-sm">
+                  <span className="field-label">시험지 · 답지 PDF</span>
+                  <div className="row" style={{ gap: 10, flexWrap: 'nowrap' }}>
+                    <label
+                      htmlFor="exam-pdf-file-input"
+                      className="btn btn-secondary"
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <FileUp size={15} /> PDF 선택
+                    </label>
+                    <span
+                      className="field-hint"
+                      style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    >
+                      {pdfFile ? `${pdfFile.name} · ${formatBytes(pdfFile.size)}` : '선택된 파일 없음'}
+                    </span>
+                    <input
+                      id="exam-pdf-file-input"
+                      type="file"
+                      accept="application/pdf"
+                      onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
+                      style={{ display: 'none' }}
+                    />
+                  </div>
+                </div>
+
+                <div className="row" style={{ justifyContent: 'flex-end' }}>
+                  <button
+                    id="exam-pdf-submit-btn"
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={parsingPdf || !pdfFile}
+                  >
+                    <FileUp size={15} />
+                    {parsingPdf ? '등록 중…' : '시험 등록'}
+                  </button>
+                </div>
               </div>
-            </div>
-
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <button
-                id="exam-pdf-submit-btn"
-                type="submit"
-                className="btn btn-primary"
-                disabled={parsingPdf || !pdfFile}
-              >
-                <FileUp size={15} />
-                {parsingPdf ? '등록 중…' : '시험 등록'}
-              </button>
-            </div>
+            )}
           </form>
 
-          <div className="card">
-            <div className="card-head">
+          <div className="card" id="exam-questions-card">
+            <div className={`card-head${activeExam && questionsCollapsed ? ' is-collapsed' : ''}`}>
               <div style={{ minWidth: 0 }}>
                 <h3 className="card-title">
                   {activeExam ? activeExam.title : '등록된 시험'}
                 </h3>
               </div>
               {activeExam && (
-                <div className="row" style={{ gap: 6 }}>
+                <div className="row" style={{ gap: 6, marginLeft: 'auto' }}>
                   {editingQuestions === null ? (
                     <button
                       id="edit-questions-btn"
@@ -1238,168 +1265,183 @@ export function TabExamSms(props: TabExamSmsProps) {
                       </button>
                     </>
                   )}
+                  <button
+                    id="questions-toggle-btn"
+                    type="button"
+                    className="btn btn-ghost btn-sm collapse-toggle"
+                    aria-expanded={!questionsCollapsed}
+                    aria-controls="exam-questions-panel"
+                    onClick={() => setQuestionsCollapsed((v) => !v)}
+                  >
+                    {questionsCollapsed ? '펼치기' : '접기'}
+                    <ChevronDown size={15} className="collapse-chevron" aria-hidden="true" />
+                  </button>
                 </div>
               )}
             </div>
 
-            {!activeExam ? (
-              <div className="empty" style={{ padding: '28px 16px 30px' }}>
-                <span className="empty-icon">
-                  <FileText size={20} />
-                </span>
-                <div className="empty-title">시험 없음</div>
-              </div>
-            ) : questionsToShow.length === 0 && editingQuestions === null ? (
-              <div className="empty" style={{ padding: '28px 16px 30px' }}>
-                <span className="empty-icon">
-                  <FileText size={20} />
-                </span>
-                <div className="empty-title">아직 문항이 없습니다</div>
-              </div>
-            ) : (
-              <div className="table-wrap">
-                <table className="table table-wide">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 56 }}>번호</th>
-                      <th style={{ width: 150 }}>단원</th>
-                      <th style={{ width: 72 }}>난이도</th>
-                      <th style={{ width: 96 }}>정답</th>
-                      <th style={{ width: 64 }}>배점</th>
-                      <th>핵심 풀이</th>
-                      {editingQuestions !== null && <th style={{ width: 44 }} />}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {questionsToShow.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={6}
-                          style={{ textAlign: 'center', color: 'var(--text-3)', padding: '28px 12px' }}
-                        >
-                          아직 문항이 없습니다.
-                        </td>
-                      </tr>
-                    ) : (
-                      questionsToShow.map((q, idx) => (
-                        <tr key={idx}>
-                          <td className="tabular" style={{ fontWeight: 700 }}>
-                            {q.questionNumber}번
-                          </td>
-                          <td>
-                            {editingQuestions ? (
-                              <input
-                                className="input input-sm"
-                                value={q.unitName}
-                                onChange={(e) => {
-                                  const next = [...editingQuestions];
-                                  next[idx] = { ...next[idx], unitName: e.target.value };
-                                  setEditingQuestions(next);
-                                }}
-                              />
-                            ) : (
-                              q.unitName
-                            )}
-                          </td>
-                          <td>
-                            {editingQuestions ? (
-                              <select
-                                className="select input-sm"
-                                value={q.difficulty}
-                                onChange={(e) => {
-                                  const next = [...editingQuestions];
-                                  next[idx] = {
-                                    ...next[idx],
-                                    difficulty: e.target.value as QuestionDifficulty,
-                                  };
-                                  setEditingQuestions(next);
-                                }}
-                              >
-                                <option value="하">하</option>
-                                <option value="중">중</option>
-                                <option value="상">상</option>
-                                <option value="최상">최상</option>
-                              </select>
-                            ) : (
-                              <span
-                                className={`pill ${
-                                  q.difficulty === '상' || q.difficulty === '최상' ? 'pill-blue' : ''
-                                }`}
-                              >
-                                {q.difficulty}
-                              </span>
-                            )}
-                          </td>
-                          <td className="tabular" style={{ fontWeight: 600 }}>
-                            {editingQuestions ? (
-                              <input
-                                className="input input-sm"
-                                value={q.correctAnswer}
-                                onChange={(e) => {
-                                  const next = [...editingQuestions];
-                                  next[idx] = { ...next[idx], correctAnswer: e.target.value };
-                                  setEditingQuestions(next);
-                                }}
-                              />
-                            ) : (
-                              q.correctAnswer
-                            )}
-                          </td>
-                          <td className="tabular">
-                            {editingQuestions ? (
-                              <input
-                                className="input input-sm tabular"
-                                type="number"
-                                step="0.5"
-                                value={q.points}
-                                onChange={(e) => {
-                                  const next = [...editingQuestions];
-                                  next[idx] = { ...next[idx], points: Number(e.target.value) };
-                                  setEditingQuestions(next);
-                                }}
-                              />
-                            ) : (
-                              q.points
-                            )}
-                          </td>
-                          <td>
-                            {editingQuestions ? (
-                              <input
-                                className="input input-sm"
-                                value={q.solutionTrapSummary}
-                                onChange={(e) => {
-                                  const next = [...editingQuestions];
-                                  next[idx] = { ...next[idx], solutionTrapSummary: e.target.value };
-                                  setEditingQuestions(next);
-                                }}
-                              />
-                            ) : (
-                              <span style={{ color: 'var(--text-2)' }}>{q.solutionTrapSummary}</span>
-                            )}
-                          </td>
-                          {editingQuestions !== null && (
-                            <td>
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-icon"
-                                aria-label="문항 삭제"
-                                onClick={() =>
-                                  setEditingQuestions(
-                                    editingQuestions
-                                      .filter((_, i) => i !== idx)
-                                      .map((item, n) => ({ ...item, questionNumber: n + 1 }))
-                                  )
-                                }
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </td>
-                          )}
+            {!questionsCollapsed && (
+              <div id="exam-questions-panel">
+                {!activeExam ? (
+                  <div className="empty" style={{ padding: '28px 16px 30px' }}>
+                    <span className="empty-icon">
+                      <FileText size={20} />
+                    </span>
+                    <div className="empty-title">시험 없음</div>
+                  </div>
+                ) : questionsToShow.length === 0 && editingQuestions === null ? (
+                  <div className="empty" style={{ padding: '28px 16px 30px' }}>
+                    <span className="empty-icon">
+                      <FileText size={20} />
+                    </span>
+                    <div className="empty-title">아직 문항이 없습니다</div>
+                  </div>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="table table-wide">
+                      <thead>
+                        <tr>
+                          <th style={{ width: 56 }}>번호</th>
+                          <th style={{ width: 150 }}>단원</th>
+                          <th style={{ width: 72 }}>난이도</th>
+                          <th style={{ width: 96 }}>정답</th>
+                          <th style={{ width: 64 }}>배점</th>
+                          <th>핵심 풀이</th>
+                          {editingQuestions !== null && <th style={{ width: 44 }} />}
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                      </thead>
+                      <tbody>
+                        {questionsToShow.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={6}
+                              style={{ textAlign: 'center', color: 'var(--text-3)', padding: '28px 12px' }}
+                            >
+                              아직 문항이 없습니다.
+                            </td>
+                          </tr>
+                        ) : (
+                          questionsToShow.map((q, idx) => (
+                            <tr key={idx}>
+                              <td className="tabular" style={{ fontWeight: 700 }}>
+                                {q.questionNumber}번
+                              </td>
+                              <td>
+                                {editingQuestions ? (
+                                  <input
+                                    className="input input-sm"
+                                    value={q.unitName}
+                                    onChange={(e) => {
+                                      const next = [...editingQuestions];
+                                      next[idx] = { ...next[idx], unitName: e.target.value };
+                                      setEditingQuestions(next);
+                                    }}
+                                  />
+                                ) : (
+                                  q.unitName
+                                )}
+                              </td>
+                              <td>
+                                {editingQuestions ? (
+                                  <select
+                                    className="select input-sm"
+                                    value={q.difficulty}
+                                    onChange={(e) => {
+                                      const next = [...editingQuestions];
+                                      next[idx] = {
+                                        ...next[idx],
+                                        difficulty: e.target.value as QuestionDifficulty,
+                                      };
+                                      setEditingQuestions(next);
+                                    }}
+                                  >
+                                    <option value="하">하</option>
+                                    <option value="중">중</option>
+                                    <option value="상">상</option>
+                                    <option value="최상">최상</option>
+                                  </select>
+                                ) : (
+                                  <span
+                                    className={`pill ${
+                                      q.difficulty === '상' || q.difficulty === '최상' ? 'pill-blue' : ''
+                                    }`}
+                                  >
+                                    {q.difficulty}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="tabular" style={{ fontWeight: 600 }}>
+                                {editingQuestions ? (
+                                  <input
+                                    className="input input-sm"
+                                    value={q.correctAnswer}
+                                    onChange={(e) => {
+                                      const next = [...editingQuestions];
+                                      next[idx] = { ...next[idx], correctAnswer: e.target.value };
+                                      setEditingQuestions(next);
+                                    }}
+                                  />
+                                ) : (
+                                  q.correctAnswer
+                                )}
+                              </td>
+                              <td className="tabular">
+                                {editingQuestions ? (
+                                  <input
+                                    className="input input-sm tabular"
+                                    type="number"
+                                    step="0.5"
+                                    value={q.points}
+                                    onChange={(e) => {
+                                      const next = [...editingQuestions];
+                                      next[idx] = { ...next[idx], points: Number(e.target.value) };
+                                      setEditingQuestions(next);
+                                    }}
+                                  />
+                                ) : (
+                                  q.points
+                                )}
+                              </td>
+                              <td>
+                                {editingQuestions ? (
+                                  <input
+                                    className="input input-sm"
+                                    value={q.solutionTrapSummary}
+                                    onChange={(e) => {
+                                      const next = [...editingQuestions];
+                                      next[idx] = { ...next[idx], solutionTrapSummary: e.target.value };
+                                      setEditingQuestions(next);
+                                    }}
+                                  />
+                                ) : (
+                                  <span style={{ color: 'var(--text-2)' }}>{q.solutionTrapSummary}</span>
+                                )}
+                              </td>
+                              {editingQuestions !== null && (
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-icon"
+                                    aria-label="문항 삭제"
+                                    onClick={() =>
+                                      setEditingQuestions(
+                                        editingQuestions
+                                          .filter((_, i) => i !== idx)
+                                          .map((item, n) => ({ ...item, questionNumber: n + 1 }))
+                                      )
+                                    }
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             )}
           </div>
