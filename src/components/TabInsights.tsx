@@ -110,7 +110,7 @@ export function TabInsights({
         <span className="empty-icon">
           <BarChart3 size={20} />
         </span>
-        <div className="empty-title">이 주차에 등록된 시험이 없습니다</div>
+        <div className="empty-title">이번 주차 시험 없음</div>
         <button type="button" className="btn btn-primary" onClick={onGoNewExam}>
           시험 등록
         </button>
@@ -141,7 +141,7 @@ export function TabInsights({
 
       {/* 최다 오답 문항 Top 3 */}
       <div>
-        <h2 className="section-title">최다 오답 문항 Top 3</h2>
+        <h2 className="section-title">최다 오답 Top 3</h2>
         <div className="grid-3">
           {top3Wrong.map((item, idx) => (
             <div key={item.question.questionNumber} className="card card-pad stack-sm">
@@ -193,7 +193,7 @@ export function TabInsights({
               </p>
 
               <div style={{ fontSize: 12, color: 'var(--text-3)' }}>
-                오답 학생: {item.studentNames.length > 0 ? item.studentNames.join(', ') : '없음'}
+                오답: {item.studentNames.length > 0 ? item.studentNames.join(', ') : '없음'}
               </div>
             </div>
           ))}
@@ -240,12 +240,12 @@ export function TabInsights({
         </div>
       </div>
 
-      {/* 오답 원인별 학생 */}
+      {/* 오답 원인별 */}
       <div className="card">
         <div className="card-head">
           <div className="row" style={{ gap: 8 }}>
             <Filter size={15} color="var(--text-3)" />
-            <h2 className="card-title">오답 원인별 학생</h2>
+            <h2 className="card-title">오답 원인별</h2>
           </div>
           <div className="habit-chip-row" role="group" aria-label="오답 원인 필터">
             {HABIT_FILTERS.map((f) => (
@@ -275,7 +275,7 @@ export function TabInsights({
 
                 {matchedStudents.length === 0 ? (
                   <div style={{ fontSize: 13, color: 'var(--text-3)', padding: '6px 0' }}>
-                    해당하는 학생이 없습니다.
+                    해당하는 오답이 없습니다.
                   </div>
                 ) : (
                   matchedStudents.map(({ student, items }) => (

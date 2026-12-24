@@ -410,7 +410,7 @@ export async function generateParentSms(params: {
   submission?: ExamSubmission | null;
   analyses?: QuestionAnalysis[];
   classAverage?: number;
-  /** 반명 (첫 줄 '[반명] [학생명] 학생 [N주차] 수업 안내입니다.'에 사용) */
+  /** 반명 (첫 줄 '[반명] [이름] [주차] 수업 안내입니다.'에 사용) */
   className?: string;
   settings: TeacherSettings;
   subject?: SubjectPreset;
@@ -509,9 +509,9 @@ export async function generateParentSms(params: {
 - 점수: ${submission.score ?? '미채점'}점 / ${submission.totalScore}점 (반 평균: ${classAverage}점)
 - 문항별 반 정답률 (채점된 제출 기준, 맞은 수/채점 수):
 ${classStatsLines || '- 없음'}
-- 이 학생의 틀린 문항과 반 정답률:
+- [틀린 문항과 반 정답률]:
 ${wrongLines || '- 없음 (틀린 문항 없음)'}`
-        : '- 이번 주차에는 이 학생의 시험 결과가 연결되어 있지 않습니다. 점수·문항 번호·오답 원인·등수 같은 시험 관련 내용을 절대 지어내지 마세요.';
+        : '- 이번 주차에는 시험 결과가 연결되어 있지 않습니다. 점수·문항 번호·오답 원인·등수 같은 시험 관련 내용을 절대 지어내지 마세요.';
 
     const optionsBlock = `- 점수 포함: ${smsOptions.includeScore ? 'ON' : 'OFF'}
 - 틀린 문항/원인 포함: ${smsOptions.includeWrongItems ? 'ON' : 'OFF'}
@@ -538,16 +538,16 @@ ${wrongLines || '- 없음 (틀린 문항 없음)'}`
 - 반 정답률이 낮은(최상·상) 단원/유형에 대한 내용만 묶어 정확히 1~2문장으로 압축하세요. 단원/유형 이름만 쓰고 난이도 라벨이나 퍼센트 수치는 쓰지 마세요.
   - 예: "이번 시험은 [단원/유형] 영역의 반 정답률이 낮아 전체 해설이 진행될 예정입니다."
   - 반 정답률이 낮은 문항이 없으면 반 전체 난이도에 대한 1문장만 쓰거나 이 문단을 생략하세요.
-- 이 문단에는 학생 개인의 오답 원인·풀이 과정·보완 방향을 쓰지 마세요. 문항 번호(예: '4번')도 쓰지 마세요.
+- 이 문단에는 개인의 오답 원인·풀이 과정·보완 방향을 쓰지 마세요. 문항 번호(예: '4번')도 쓰지 마세요.
 
 [개인화된 분석 — 본문의 메인, 별도 문단으로 가장 길고 구체적으로]
-- [이 학생의 틀린 문항과 반 정답률] 데이터만 근거로 이 학생만의 풀이를 분석하세요.
-  1) 이 학생이 어느 단원/유형에서 막혔는지
+- [틀린 문항과 반 정답률] 데이터만 근거로 이 학생만의 풀이를 분석하세요.
+  1) 어느 단원/유형에서 막혔는지
   2) 각 오답의 구체적 원인(풀이 분석: 계산 실수·조건 누락·개념 혼동·식 세우기 오류 등)
   3) 틀린 문항들에서 반복되는 오답 원인 패턴 (예: 계산 실수가 여러 문항에서 반복되는지, 개념 부족이 겹치는지)
   4) 이전 주차 이력이 있으면 가장 최근 1~2개만 짧게 언급해 흐름을 짚기. 이때 주차 표기·시험명·점수는 적힌 그대로 인용하고 임의로 바꾸거나 줄여 쓰지 마세요. 이력이 '없음'이면 이번 시험 풀이 근거만 쓰고 지난 시험·지난주 오답을 절대 지어내지 마세요.
-  5) 이 학생에게 필요한 다음 개별 보완 방향 (다음 수업에서 무엇을 확인·보완할지, 무엇을 풀어 오면 되는지)
-- 반 전체가 어려워한 영역에서 이 학생이 막힌 경우에도 반 전체 난이도 설명은 길게 늘어놓지 말고, 이 학생이 막힌 지점에만 집중하세요.
+  5) 필요한 다음 개별 보완 방향 (다음 수업에서 무엇을 확인·보완할지, 무엇을 풀어 오면 되는지)
+- 반 전체가 어려워한 영역에서 막힌 경우에도 반 전체 난이도 설명은 길게 늘어놓지 말고, 막힌 지점에만 집중하세요.
 - 난이도 구간 라벨('최상', '상', '중', '하')과 반 정답률 퍼센트 수치는 학부모 문자 본문에 쓰지 마세요. 필요하면 '반 전체가 어려워한 영역' 정도로만 짧게 표현하세요.
 - 판독 보류 문항은 "[단원/유형] 영역은 답안 판독이 불확실한 문항으로, 다음 수업에서 직접 확인 후 개별 피드백이 진행될 예정입니다." 흐름으로만 쓰고 원인·난이도는 추측하지 마세요.
 - 대괄호 [ ]는 출력에 쓰지 말고 단원/유형 이름과 오답 원인만 조사가 자연스럽게 이어지도록 다듬어 쓰세요.
@@ -563,17 +563,19 @@ ${wrongLines || '- 없음 (틀린 문항 없음)'}`
 3. 이모지와 장식용 특수 기호를 절대 넣지 마세요.
 4. 조사(은/는, 이/가, 을/를, 에서, 으로, 이며)를 살린 완결된 한국어 문장으로만 쓰세요. '오늘 진도: ...' 같은 개조식 나열을 쓰지 마세요.
 5. '궁금한 점은 편하게 회신 주세요' 같은 회신 유도 문장을 넣지 마세요.
-6. 분량 제한은 없습니다. 다만 반 전체에 대한 분석은 딱 1~2줄로 압축하고, 이 학생 개인에 대한 분석을 본문의 메인으로 충분히 구체적이고 길게 쓰세요.
+6. 분량 제한은 없습니다. 다만 반 전체에 대한 분석은 딱 1~2줄로 압축하고, 개인에 대한 분석을 본문의 메인으로 충분히 구체적이고 길게 쓰세요.
 7. 종결 어미는 담백하고 자연스러운 하십시오체로 쓰세요. 딱딱한 '~진행합니다.', '~확인합니다.', '~점검합니다.', '~실시합니다.' 대신 '~진행이 필요할 것 같습니다.', '~됩니다.', '~풀어 오면 됩니다.', '~진행될 예정입니다.', '~확인하면 될 것 같습니다.' 같은 표현을 쓰세요.
 8. 문항 번호(예: '4번', '6번')는 학부모 문자 본문에 절대 쓰지 마세요.
 9. 어떤 AI 서비스명, 앱 이름, 워터마크, 광고 문구도 절대 넣지 마세요. 강사가 직접 쓴 실무 문자처럼 작성하세요.
+10. '학생'이라는 단어는 첫 줄 외에는 쓰지 마세요. 본문에서 '[[STUDENT_NAME]] 학생은', '이 학생은'처럼 '학생'을 붙이지 말고, 주어 없이 단원·풀이 내용으로 바로 서술하세요. (예: "삼각함수의 덧셈정리 영역에서는 ...", "이번 시험에서 계산 실수가 반복되어 ...") '학생'이 꼭 필요하더라도 본문 전체에서 1회를 넘기지 마세요.
+11. 첫 줄에 반명·이름·주차를 이미 적었으므로 본문에서 반명·주차를 다시 반복하지 마세요. 이번 시험은 시험명을 길게 다시 쓰지 말고 '이번 시험'으로 지칭하세요. 같은 문장 끝('~입니다')이나 '다음 수업에서'를 문단마다 기계적으로 반복하지 마세요.
 
 [문장 골격 — 이 순서와 문단 구성을 그대로 사용. 문단은 빈 줄로 구분]
-- 첫 줄: "${className} [[STUDENT_NAME]] 학생 ${weekLabel} 수업 안내입니다."
+- 첫 줄: "${className} [[STUDENT_NAME]] ${weekLabel} 수업 안내입니다."
 - 진도/숙제: "오늘 진도는 [오늘 진도]였습니다. 숙제는 [오늘 숙제]입니다." (입력이 없는 항목은 그 문장만 생략. [오늘 진도]가 받침으로 끝나면 "이었습니다"로 쓰세요. 대괄호 [ ]는 출력에 쓰지 마세요.)
-- 시험 결과(시험 연동 시에만): "이번 [시험명] 점수는 [점수]점이며, 반 평균은 [평균]점입니다."
+- 시험 결과(시험 연동 시에만): "이번 시험 점수는 [점수]점이며, 반 평균은 [평균]점입니다."
 - 반 전체 분석(시험 연동 시에만, 별도 문단): 아래 [반 전체 분석] 규칙대로 딱 1~2줄.
-- 개인화된 분석(시험 연동 시에만, 별도 문단, 본문의 메인): 아래 [개인화된 분석] 규칙대로 이 학생만을 위한 분석을 가장 구체적이고 길게.
+- 개인화된 분석(시험 연동 시에만, 별도 문단, 본문의 메인): 아래 [개인화된 분석] 규칙대로 개인 분석을 가장 구체적이고 길게.
 - 메모1·전달사항은 입력이 있을 때만 맨 뒤에 사실 위주 1~2문장으로 덧붙이세요. 없으면 넣지 마세요.
 - 위 골격 외의 문장(인사, 격려, 당부, 회신 요청)은 덧붙이지 마세요.
 
@@ -616,7 +618,7 @@ ${examAnalysisBlock}
   const paragraphs: string[] = [];
 
   // 첫 줄
-  paragraphs.push(`${className} ${params.student.name} 학생 ${weekLabel} 수업 안내입니다.`);
+  paragraphs.push(`${className} ${params.student.name} ${weekLabel} 수업 안내입니다.`);
 
   // 진도/숙제
   const lessonParts: string[] = [];
@@ -631,7 +633,7 @@ ${examAnalysisBlock}
   if (examLinked && exam && submission) {
     if (smsOptions.includeScore && submission.score !== null) {
       paragraphs.push(
-        `이번 ${exam.title} 점수는 ${submission.score}점이며, 반 평균은 ${classAverage}점입니다.`
+        `이번 시험 점수는 ${submission.score}점이며, 반 평균은 ${classAverage}점입니다.`
       );
     }
 
@@ -663,7 +665,7 @@ ${examAnalysisBlock}
         const prevWithScore = (params.previousHistory || []).find((h) => h.score !== null);
         if (prevWithScore && submission.score !== null) {
           personalLines.push(
-            `지난 ${prevWithScore.weekLabel} ${prevWithScore.examTitle}에서는 ${prevWithScore.score}점이었으며, 이번 시험은 ${submission.score}점입니다.`
+            `지난 ${prevWithScore.weekLabel} ${prevWithScore.examTitle}에서는 ${prevWithScore.score}점이었습니다.`
           );
         }
         const errorCounts = new Map<string, number>();
@@ -680,8 +682,11 @@ ${examAnalysisBlock}
           const cause = (w.causeSummary || '').trim();
           const causePart = cause ? ` ${ensureSentenceEnd(cause)}` : '';
           personalLines.push(
-            `${unitLabel}은 ${errorLabel}${pickParticle(errorLabel, '이', '가')} 원인으로 확인됩니다.${causePart} 다음 수업에서 이 부분의 개별 보완이 진행될 예정입니다.`
+            `${unitLabel}은 ${errorLabel}${pickParticle(errorLabel, '이', '가')} 원인으로 확인됩니다.${causePart}`
           );
+        }
+        if (errorCounts.size > 0) {
+          personalLines.push('다음 수업에서 이 부분의 개별 보완이 진행될 예정입니다.');
         }
         let dominantError = '';
         for (const [label, count] of errorCounts) {
@@ -698,7 +703,7 @@ ${examAnalysisBlock}
           personalLines.push('풀이 과정을 단계별로 적으며 검산하는 습관이 필요할 것 같습니다.');
         } else if (dominantError === '개념 부족') {
           personalLines.push('해당 개념을 다시 정리하고 유사 문항을 풀어 오면 됩니다.');
-        } else {
+        } else if (errorCounts.size === 0) {
           personalLines.push('오답 문항은 다음 수업 전까지 다시 풀어 오면 됩니다.');
         }
         paragraphs.push(personalLines.join(' '));

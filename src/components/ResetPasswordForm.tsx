@@ -74,7 +74,7 @@ export function ResetPasswordForm() {
             </span>
             <span className="brand-name">강의 운영</span>
           </div>
-          <h1 className="auth-title">비밀번호 다시 설정하기</h1>
+          <h1 className="auth-title">비밀번호 재설정</h1>
         </div>
 
         <div className="auth-card">
@@ -92,7 +92,7 @@ export function ResetPasswordForm() {
                 재설정 링크가 만료되었거나 올바르지 않습니다. 비밀번호 다시 설정을 요청해 주세요.
               </div>
               <a id="reset-request-again-link" href="/?forgot=1" className="btn btn-primary btn-lg">
-                비밀번호 다시 설정 요청하기
+                비밀번호 재설정 요청하기
               </a>
               <a href="/" className="btn btn-ghost">
                 <ArrowLeft size={14} /> 로그인으로 돌아가기

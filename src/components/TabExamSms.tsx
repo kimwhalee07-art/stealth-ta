@@ -651,7 +651,7 @@ export function TabExamSms(props: TabExamSmsProps) {
     if (!files || files.length === 0 || !activeExam) return;
     const targetStudentId = explicitStudentId || uploadStudentId || students[0]?.id;
     if (!targetStudentId) {
-      onToast('먼저 학생 DB에서 학생을 등록해 주세요.');
+      onToast('먼저 학생 DB에서 명단을 등록해 주세요.');
       return;
     }
 
@@ -861,8 +861,8 @@ export function TabExamSms(props: TabExamSmsProps) {
       await onRefresh();
       onToast(
         data.examLinked
-          ? '시험 결과를 합쳐 학부모 문자 초안을 만들었습니다.'
-          : '학부모 문자 초안을 만들었습니다.'
+          ? '시험 결과를 합쳐 문자 초안을 만들었습니다.'
+          : '문자 초안을 만들었습니다.'
       );
     } catch {
       onToast('학부모 문자를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.');
@@ -886,7 +886,7 @@ export function TabExamSms(props: TabExamSmsProps) {
     const scopeAtStart = `${cls.id}|${wk}`;
     const targets = mode === 'missing' ? bulkMissingStudents : smsStudents;
     if (targets.length === 0) {
-      onToast('일괄 생성할 학생이 없습니다.');
+      onToast('일괄 생성할 대상이 없습니다.');
       return;
     }
 
@@ -1245,7 +1245,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                 <span className="empty-icon">
                   <FileText size={20} />
                 </span>
-                <div className="empty-title">이번 주차에 등록된 시험이 없습니다</div>
+                <div className="empty-title">시험 없음</div>
               </div>
             ) : questionsToShow.length === 0 && editingQuestions === null ? (
               <div className="empty" style={{ padding: '28px 16px 30px' }}>
@@ -1411,7 +1411,7 @@ export function TabExamSms(props: TabExamSmsProps) {
             <span className="empty-icon">
               <Sparkles size={20} />
             </span>
-            <div className="empty-title">이번 주차에 등록된 시험이 없습니다</div>
+            <div className="empty-title">시험 없음</div>
             <div className="empty-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 id="analysis-go-exam-btn"
@@ -1530,7 +1530,7 @@ export function TabExamSms(props: TabExamSmsProps) {
 
               <div className="grid-2">
                 <label className="field">
-                  <span className="field-label">학생</span>
+                  <span className="field-label">이름</span>
                   <select
                     id="upload-student-select"
                     className="select"
@@ -1538,7 +1538,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                     onChange={(e) => setUploadStudentId(e.target.value)}
                   >
                     {students.length === 0 ? (
-                      <option value="">학생 없음</option>
+                      <option value="">명단 없음</option>
                     ) : (
                       students.map((st) => (
                         <option key={st.id} value={st.id}>
@@ -1572,7 +1572,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                     <span className="switch-copy">
                       <span className="switch-label">앞장 이름 확인</span>
                       <span className="switch-desc" style={{ display: 'block' }}>
-                        앞장에 학생 이름이 정확히 적혀 있습니다.
+                        앞장에 이름이 정확히 적혀 있습니다.
                       </span>
                     </span>
                     <span className="toggle" aria-hidden="true" />
@@ -1626,26 +1626,26 @@ export function TabExamSms(props: TabExamSmsProps) {
               </div>
             </div>
 
-            {/* 학생별 제출 · 풀이 분석 — 풀위드 리스트 */}
+            {/* 제출 · 풀이 분석 — 풀위드 리스트 */}
             <div className="list-card">
               <div className="card-head">
                 <div>
-                  <h3 className="card-title">학생별 제출 · 풀이 분석</h3>
+                  <h3 className="card-title">제출 · 풀이 분석</h3>
                 </div>
               </div>
               {students.length === 0 ? (
                   <div className="empty" style={{ padding: '24px 12px' }}>
                     <div className="empty-title" style={{ fontSize: 13.5 }}>
-                      등록된 학생이 없습니다
+                      등록된 명단이 없습니다
                     </div>
                     <p className="empty-desc" style={{ marginBottom: 0 }}>
-                      학생 DB에서 학생 명단을 먼저 등록해 주세요.
+                      학생 DB에서 명단을 먼저 등록해 주세요.
                     </p>
                   </div>
                 ) : analysisStudents.length === 0 ? (
                   <div className="empty" style={{ padding: '24px 12px' }}>
                     <div className="empty-title" style={{ fontSize: 13.5 }}>
-                      확인이 필요한 학생이 없습니다
+                      확인이 필요한 제출이 없습니다
                     </div>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={onClearFilters}>
                       전체 보기
@@ -2071,11 +2071,11 @@ export function TabExamSms(props: TabExamSmsProps) {
                 {activeExam ? (
                   <span>
                     이번 주차 시험 <strong>{activeExam.title}</strong>이(가) 등록되어 있습니다. 시험지를 올려 풀이 분석까지
-                    마친 학생은 점수·오답 분석이 문자에 자동으로 합쳐집니다.
+                    마치면 점수·오답 분석이 문자에 자동으로 합쳐집니다.
                   </span>
                 ) : (
                   <span>
-                    이번 주차에는 등록된 시험이 없습니다. 오늘 진도·숙제·전달사항과 학생별 메모만으로 수업 안내
+                    이번 주차에는 등록된 시험이 없습니다. 오늘 진도·숙제·전달사항과 개별 메모만으로 수업 안내
                     문자를 만들 수 있습니다.
                   </span>
                 )}
@@ -2108,10 +2108,10 @@ export function TabExamSms(props: TabExamSmsProps) {
             <div className="card card-pad stack-sm bulk-sms-card" id="bulk-sms-card">
               <div className="row-between bulk-sms-head">
                 <div style={{ minWidth: 0 }}>
-                  <h3 className="card-title">전체 문자 일괄 만들기</h3>
+                  <h3 className="card-title">문자 일괄 만들기</h3>
                   <p className="card-sub" style={{ marginBottom: 0 }}>
                     {selectedWeekLabel} · 대상 <strong className="tabular" style={{ color: 'var(--text-2)' }}>{smsStudents.length}명</strong>
-                    {' '}(생성됨 {bulkGeneratedCount}명 · 미생성 {bulkMissingStudents.length}명)
+                    {' '}· 생성 {bulkGeneratedCount}명 · 미생성 {bulkMissingStudents.length}명
                   </p>
                 </div>
 
@@ -2126,7 +2126,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                           onClick={() => handleBulkGenerateSms('missing')}
                           disabled={singleGenerateRunning}
                         >
-                          <Sparkles size={13} /> 미생성 학생 일괄 만들기 ({bulkMissingStudents.length}명)
+                          <Sparkles size={13} /> 미생성 일괄 만들기 ({bulkMissingStudents.length}명)
                         </button>
                         {bulkGeneratedCount > 0 && (
                           <button
@@ -2185,7 +2185,7 @@ export function TabExamSms(props: TabExamSmsProps) {
               {!bulkRunning && confirmBulkAll && (
                 <div className="bulk-sms-status bulk-sms-confirm" id="bulk-sms-confirm">
                   <span style={{ fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.5 }}>
-                    대상 학생 {smsStudents.length}명의 문자를 새로 다시 만듭니다. 이미 만들어 직접 고친 초안도
+                    대상 {smsStudents.length}명의 문자를 새로 다시 만듭니다. 이미 만들어 직접 고친 초안도
                     덮어써집니다.
                   </span>
                   <div className="row" style={{ gap: 6, flexShrink: 0 }}>
@@ -2213,11 +2213,11 @@ export function TabExamSms(props: TabExamSmsProps) {
                 <div className="bulk-sms-status" id="bulk-sms-result" aria-live="polite">
                   {bulkResult.failedNames.length === 0 ? (
                     <span className="saved-flag" style={{ fontSize: 12.5 }}>
-                      <CheckCircle2 size={13} /> {bulkResult.total}명 중 {bulkResult.succeeded}명 생성 완료
+                      <CheckCircle2 size={13} /> 생성 완료 {bulkResult.succeeded}/{bulkResult.total}명
                     </span>
                   ) : (
                     <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--amber)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                      <AlertTriangle size={13} /> {bulkResult.total}명 중 {bulkResult.succeeded}명 생성 완료 ·{' '}
+                      <AlertTriangle size={13} /> 생성 완료 {bulkResult.succeeded}/{bulkResult.total}명 ·{' '}
                       {bulkResult.failedNames.length}명 실패 ({bulkResult.failedNames.join(', ')})
                     </span>
                   )}
@@ -2242,8 +2242,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                 {weekMessageStats.unsent}명
               </strong>
               <span style={{ color: 'var(--text-3)' }}>
-                {' '}
-                (보냄 확인 {weekMessageStats.sent}명)
+                {' '}· 보냄 확인 {weekMessageStats.sent}명
               </span>
             </p>
             <div className="row" style={{ gap: 6 }}>
@@ -2261,12 +2260,12 @@ export function TabExamSms(props: TabExamSmsProps) {
               <span className="empty-icon">
                 <FileText size={20} />
               </span>
-              <div className="empty-title">등록된 학생이 없습니다</div>
+              <div className="empty-title">등록된 명단이 없습니다</div>
               <p className="empty-desc">학생 DB에서 명단을 먼저 등록해 주세요.</p>
             </div>
           ) : smsStudents.length === 0 ? (
             <div className="card empty">
-              <div className="empty-title">조건에 맞는 학생이 없습니다</div>
+              <div className="empty-title">조건에 맞는 대상이 없습니다</div>
               <button type="button" className="btn btn-secondary" onClick={onClearFilters}>
                 전체 보기
               </button>
@@ -2439,7 +2438,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                     <div>
                       <div className="row-between" style={{ marginBottom: 6 }}>
                         <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-2)' }}>
-                          학부모 문자 초안
+                          문자 초안
                         </span>
                         {isDirty && (
                           <button
@@ -2457,7 +2456,7 @@ export function TabExamSms(props: TabExamSmsProps) {
                         id={`draft-textarea-${st.id}`}
                         value={draftText}
                         onChange={(v) => setDraftEdits((prev) => ({ ...prev, [st.id]: v }))}
-                        placeholder="'문자 생성'을 누르면 강사님 말투로 학부모 문자 초안이 만들어집니다."
+                        placeholder="'문자 생성'을 누르면 강사님 말투로 문자 초안이 만들어집니다."
                       />
                     </div>
 

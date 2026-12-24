@@ -149,7 +149,7 @@ export function AuthGate({ existingSession, onAuthenticated }: AuthGateProps) {
             </span>
             <span className="brand-name">강의 운영</span>
           </div>
-          <h1 className="auth-title">시험 결과와 학부모 문자를 한 곳에서</h1>
+          <h1 className="auth-title">시험 결과와 문자를 한 곳에서</h1>
         </div>
 
         <div className="auth-card">
@@ -158,7 +158,7 @@ export function AuthGate({ existingSession, onAuthenticated }: AuthGateProps) {
               <div className="row" style={{ gap: 8 }}>
                 <KeyRound size={18} color="var(--blue)" />
                 <h2 className="card-title" style={{ fontSize: 16 }}>
-                  베타 초대 코드
+                  초대 코드
                 </h2>
               </div>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', lineHeight: 1.6 }}>
@@ -196,7 +196,7 @@ export function AuthGate({ existingSession, onAuthenticated }: AuthGateProps) {
               <div className="row" style={{ gap: 8 }}>
                 <KeyRound size={18} color="var(--blue)" />
                 <h2 className="card-title" style={{ fontSize: 16 }}>
-                  비밀번호 다시 설정하기
+                  비밀번호 재설정
                 </h2>
               </div>
 
@@ -265,7 +265,7 @@ export function AuthGate({ existingSession, onAuthenticated }: AuthGateProps) {
                   className={`segmented-btn ${mode === 'login' ? 'active' : ''}`}
                   onClick={() => switchMode('login')}
                 >
-                  <LogIn size={14} /> 강사 로그인
+                  <LogIn size={14} /> 로그인
                 </button>
                 <button
                   type="button"
@@ -355,7 +355,7 @@ export function AuthGate({ existingSession, onAuthenticated }: AuthGateProps) {
         <div className="auth-demo">
           <div style={{ flex: 1, minWidth: 180 }}>
             <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--blue)' }}>
-              처음이신가요? 예시로 먼저 보기
+              처음이신가요? 예시로 보기
             </div>
           </div>
           <button

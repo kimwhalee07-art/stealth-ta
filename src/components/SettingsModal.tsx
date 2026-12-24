@@ -20,7 +20,7 @@ const SMS_OPTION_ITEMS: Array<{ key: keyof SmsOptions; label: string }> = [
   { key: 'includeWrongItems', label: '틀린 문항과 원인' },
   { key: 'includeNextHomework', label: '오늘 숙제' },
   { key: 'includeEncouragement', label: '격려 멘트' },
-  { key: 'includeClassAverage', label: '반 평균 함께 표기' },
+  { key: 'includeClassAverage', label: '반 평균 표기' },
 ];
 
 export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsModalProps) {
@@ -91,13 +91,13 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
             {/* 말투 샘플 */}
             <section>
               <h3 className="section-title" style={{ marginBottom: 10 }}>
-                학부모 문자 말투
+                문자 말투
               </h3>
               <div className="stack-sm">
                 {samples.map((val, idx) => (
                   <label key={idx} className="field">
                     <span className="field-label">
-                      샘플 {idx + 1} {idx < 2 ? '(권장)' : '(선택)'}
+                      샘플 {idx + 1} · {idx < 2 ? '권장' : '선택'}
                     </span>
                     <textarea
                       className="textarea"
@@ -108,7 +108,7 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
                         next[idx] = e.target.value;
                         setSamples(next);
                       }}
-                      placeholder="학부모님께 보냈던 문자 내용을 그대로 붙여넣어 주세요."
+                      placeholder="보냈던 문자 내용을 그대로 붙여넣어 주세요."
                     />
                   </label>
                 ))}
@@ -120,7 +120,7 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
             {/* 문자 포함 항목 */}
             <section>
               <h3 className="section-title" style={{ marginBottom: 10 }}>
-                학부모 문자에 넣을 항목
+                문자에 넣을 항목
               </h3>
               <div>
                 {SMS_OPTION_ITEMS.map((opt) => (
@@ -224,7 +224,7 @@ export function SettingsModal({ settings, onClose, onSave, onLogout }: SettingsM
               취소
             </button>
             <button id="save-settings-btn" type="submit" className="btn btn-primary" disabled={saving}>
-              <Save size={14} /> {saving ? '저장 중…' : '설정 저장'}
+              <Save size={14} /> {saving ? '저장 중…' : '저장'}
             </button>
           </div>
         </form>

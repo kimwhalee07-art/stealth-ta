@@ -181,7 +181,7 @@ export function TabHome({
 
         <div className="kpi-card">
           <div className="kpi-label">
-            <Users size={14} /> 등록 학생
+            <Users size={14} /> 반 인원
           </div>
           <div className="kpi-value tabular">
             {activeStudentCount}
@@ -353,7 +353,7 @@ export function TabHome({
                     }}
                   >
                     <div>
-                      <div style={{ fontSize: 12, color: 'var(--text-3)' }}>학생</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-3)' }}>인원</div>
                       <div className="tabular" style={{ fontSize: 14.5, fontWeight: 700 }}>
                         {clsStudents.length}명
                       </div>

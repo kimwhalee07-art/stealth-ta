@@ -386,7 +386,7 @@ export function TabStudents({
     <div className="stack-md">
       <div className="page-head" style={{ marginBottom: 0 }}>
         <div>
-          <h1 className="page-title">{activeClass.name} 학생</h1>
+          <h1 className="page-title">{activeClass.name} 명단</h1>
         </div>
         <div className="page-head-actions">
           <button
@@ -405,7 +405,7 @@ export function TabStudents({
           <span className="empty-icon">
             <UserPlus size={20} />
           </span>
-          <div className="empty-title">등록된 학생이 없습니다</div>
+          <div className="empty-title">등록된 명단이 없습니다</div>
           <div className="empty-actions">
             <button
               type="button"
@@ -418,10 +418,10 @@ export function TabStudents({
         </div>
       ) : (
         <div className="split">
-          {/* 학생 목록 */}
+          {/* 명단 */}
           <div id="student-list-card" className="card" style={{ overflow: 'hidden' }}>
             <div className="card-head" style={{ padding: '12px 16px' }}>
-              <span style={{ fontWeight: 700, fontSize: 13.5 }}>학생 {students.length}명</span>
+              <span style={{ fontWeight: 700, fontSize: 13.5 }}>명단 {students.length}명</span>
             </div>
             <div>
               {students.map((st) => {
@@ -508,7 +508,7 @@ export function TabStudents({
 
                 {studentHistory.length === 0 ? (
                   <div style={{ fontSize: 13, color: 'var(--text-3)', padding: '8px 0' }}>
-                    아직 쌓인 성적 기록이 없습니다.
+                    아직 성적 기록이 없습니다.
                   </div>
                 ) : (
                   <div className="chart-wrap">
@@ -620,7 +620,7 @@ export function TabStudents({
                         <span style={{ color: 'var(--red)' }}>저장 실패</span>
                       )}
                       {publicSaved === 'idle' &&
-                        (publicDirty ? '수정됨 · [메모 저장]을 누르면 이 주차에 고정됩니다' : '')}
+                        (publicDirty ? '수정됨 · 저장하면 이 주차에 고정됩니다' : '')}
                     </span>
                     <button
                       id="save-public-memo-btn"
@@ -673,7 +673,7 @@ export function TabStudents({
                         <span style={{ color: 'var(--red)' }}>저장 실패</span>
                       )}
                       {privateSaved === 'idle' &&
-                        (privateDirty ? '수정됨 · [메모 저장]을 누르면 이 주차에 고정됩니다' : '')}
+                        (privateDirty ? '수정됨 · 저장하면 이 주차에 고정됩니다' : '')}
                     </span>
                     <button
                       id="save-private-memo-btn"
@@ -692,7 +692,7 @@ export function TabStudents({
               <div className="card card-pad stack-sm" id="integrated-memo-card">
                 <div className="row-between" style={{ alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <h3 className="card-title">통합 메모 (전체 주차 모아보기)</h3>
+                    <h3 className="card-title">통합 메모</h3>
                   </div>
                   <button
                     id="toggle-integrated-memo-btn"
