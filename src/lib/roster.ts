@@ -1,17 +1,7 @@
 /**
- * 명단 사진 등록 공용 유틸
- * - 서버(추출/일괄 저장)와 클라이언트(미리보기/중복 확인)가 같은 규칙을 사용합니다.
+ * 명단 공용 유틸
+ * - 학생 명단 저장 시 전화번호 형식을 서버와 화면에서 같은 규칙으로 정리합니다.
  */
-
-export interface RosterExtractedRow {
-  name: string;
-  parentPhone: string;
-}
-
-export interface RosterRowLike {
-  name: string;
-  parentPhone: string;
-}
 
 /** 전화번호에서 숫자만 남긴 비교용 키 */
 export function phoneKey(raw: string | null | undefined): string {
@@ -39,19 +29,4 @@ export function normalizePhone(raw: string | null | undefined): string {
     return `${digits.slice(0, 2)}-${digits.slice(2, 5)}-${digits.slice(5)}`;
   }
   return digits;
-}
-
-/**
- * 같은 학생으로 볼지 판단
- * - 전화번호(숫자)가 같으면 중복
- * - 이름과 전화번호가 모두 같으면 중복 (전화번호 없는 줄 포함)
- */
-export function isDuplicateStudent(a: RosterRowLike, b: RosterRowLike): boolean {
-  const aName = (a.name || '').trim();
-  const bName = (b.name || '').trim();
-  const aPhone = phoneKey(a.parentPhone);
-  const bPhone = phoneKey(b.parentPhone);
-  if (aPhone && bPhone && aPhone === bPhone) return true;
-  if (aName && bName && aName === bName && aPhone === bPhone) return true;
-  return false;
 }

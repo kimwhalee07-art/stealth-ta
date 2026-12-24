@@ -81,62 +81,6 @@ export async function compressExamSheetImage(
 }
 
 /**
- * 명단 사진을 읽기 좋은 크기(긴 변 1,600~1,800px)의 JPEG로 압축합니다.
- * 휴대폰 원본 사진(수천 px)을 그대로 올리지 않아 전송을 가볍게 유지합니다.
- */
-export interface CompressedRosterImage {
-  blob: Blob;
-  widthPx: number;
-  heightPx: number;
-  sizeBytes: number;
-}
-
-export async function compressRosterImage(file: File): Promise<CompressedRosterImage> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('사진 파일만 올릴 수 있어요.');
-  }
-  const bitmapUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('사진을 불러오지 못했어요. 다른 사진으로 다시 시도해 주세요.'));
-      el.src = bitmapUrl;
-    });
-
-    const origW = img.naturalWidth || 1600;
-    const origH = img.naturalHeight || 1200;
-    const longEdge = Math.max(origW, origH);
-    const targetLong = longEdge > 1800 ? 1800 : longEdge < 1600 ? 1600 : longEdge;
-    const scale = targetLong / longEdge;
-    const widthPx = Math.max(1, Math.round(origW * scale));
-    const heightPx = Math.max(1, Math.round(origH * scale));
-
-    const canvas = document.createElement('canvas');
-    canvas.width = widthPx;
-    canvas.height = heightPx;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('사진을 처리하지 못했어요. 다시 시도해 주세요.');
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, widthPx, heightPx);
-    ctx.drawImage(img, 0, 0, widthPx, heightPx);
-
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) => (result ? resolve(result) : reject(new Error('사진을 처리하지 못했어요. 다시 시도해 주세요.'))),
-        'image/jpeg',
-        0.86
-      );
-    });
-
-    return { blob, widthPx, heightPx, sizeBytes: blob.size };
-  } finally {
-    URL.revokeObjectURL(bitmapUrl);
-  }
-}
-
-/**
  * iOS / Android OS 분기 sms: URI 생성
  * - iOS: sms:<phone>&body=<encoded>
  * - Android/기타: sms:<phone>?body=<encoded>

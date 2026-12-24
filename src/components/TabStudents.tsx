@@ -3,22 +3,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
-  Camera,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardPaste,
-  ImagePlus,
-  Loader2,
   Lock,
   Save,
   Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
-import { compressRosterImage, parseBulkStudentLines } from '@/lib/client-utils';
-import { isDuplicateStudent, normalizePhone, RosterExtractedRow } from '@/lib/roster';
+import { parseBulkStudentLines } from '@/lib/client-utils';
 import {
   ClassRoom,
   Exam,
@@ -41,8 +36,6 @@ interface TabStudentsProps {
   selectedWeekLabel: string;
   weeklyMemos: WeeklyMemo[];
   initialStudentId?: string;
-  classes?: ClassRoom[];
-  allStudents?: Student[];
   onSelectWeek: (weekKey: string) => void;
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -61,27 +54,6 @@ function formatSavedAt(iso: string | null | undefined): string {
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
-interface RosterEditRow {
-  key: string;
-  name: string;
-  parentPhone: string;
-  checked: boolean;
-}
-
-interface RosterDupFlag {
-  existing: boolean;
-  inList: boolean;
-}
-
-interface RosterModalState {
-  stage: 'reading' | 'preview' | 'saving' | 'done' | 'error';
-  rows: RosterEditRow[];
-  targetClassId: string;
-  message?: string;
-  registeredCount?: number;
-  registeredClassName?: string;
-}
-
 function formatYmd(iso: string): string {
   return iso ? iso.slice(0, 10).replace(/-/g, '.') : '-';
 }
@@ -97,8 +69,6 @@ export function TabStudents({
   selectedWeekLabel,
   weeklyMemos,
   initialStudentId,
-  classes,
-  allStudents,
   onSelectWeek,
   onRefresh,
   onToast,
@@ -110,16 +80,6 @@ export function TabStudents({
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [bulkText, setBulkText] = useState('');
   const [bulkSaving, setBulkSaving] = useState(false);
-
-  // 명단 사진 등록
-  const [rosterModal, setRosterModal] = useState<RosterModalState | null>(null);
-  const rosterInputRef = useRef<HTMLInputElement | null>(null);
-  const rosterRequestIdRef = useRef(0);
-  const classList = useMemo(() => {
-    if (classes && classes.length > 0) return classes;
-    return activeClass ? [activeClass] : [];
-  }, [classes, activeClass]);
-  const studentPool = allStudents ?? students;
 
   // 주차별 메모 1 (공개·문자 반영) — 서버 값(baseline)과 입력값(draft) 분리
   const [publicDraft, setPublicDraft] = useState('');
@@ -291,198 +251,6 @@ export function TabStudents({
       .sort((a, b) => (a.weekKey < b.weekKey ? 1 : -1));
   }, [activeStudent, weeklyMemos, allPrivateMemos]);
 
-  function findClassStudents(targetClassId: string): Student[] {
-    return studentPool.filter((s) => s.classId === targetClassId);
-  }
-
-  function computeRosterDupFlags(
-    rows: RosterEditRow[],
-    targetClassId: string
-  ): Record<string, RosterDupFlag> {
-    const existing = findClassStudents(targetClassId);
-    const flags: Record<string, RosterDupFlag> = {};
-    rows.forEach((row, index) => {
-      const isExisting = existing.some((st) =>
-        isDuplicateStudent(row, { name: st.name, parentPhone: st.parentPhone })
-      );
-      let isInList = false;
-      if (!isExisting) {
-        for (let j = 0; j < rows.length; j += 1) {
-          if (j === index) continue;
-          if (isDuplicateStudent(row, rows[j])) {
-            isInList = true;
-            break;
-          }
-        }
-      }
-      flags[row.key] = { existing: isExisting, inList: isInList };
-    });
-    return flags;
-  }
-
-  const rosterDupFlags = useMemo<Record<string, RosterDupFlag>>(() => {
-    if (!rosterModal || (rosterModal.stage !== 'preview' && rosterModal.stage !== 'saving')) return {};
-    return computeRosterDupFlags(rosterModal.rows, rosterModal.targetClassId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rosterModal, studentPool]);
-
-  const rosterCheckedCount = useMemo(() => {
-    if (!rosterModal || (rosterModal.stage !== 'preview' && rosterModal.stage !== 'saving')) return 0;
-    return rosterModal.rows.filter((r) => r.checked && r.name.trim().length > 0).length;
-  }, [rosterModal]);
-
-  function buildRosterRows(extracted: RosterExtractedRow[], targetClassId: string): RosterEditRow[] {
-    const base: RosterEditRow[] = [];
-    extracted.forEach((item, idx) => {
-      if (!item || typeof item !== 'object') return;
-      const name = String(item.name ?? '').trim();
-      const parentPhone = normalizePhone(String(item.parentPhone ?? ''));
-      if (!name && !parentPhone) return;
-      base.push({ key: `r-${Date.now()}-${idx}`, name, parentPhone, checked: true });
-    });
-    const flags = computeRosterDupFlags(base, targetClassId);
-    return base.map((row) => ({
-      ...row,
-      checked: !(flags[row.key]?.existing || flags[row.key]?.inList),
-    }));
-  }
-
-  function handleRosterPick() {
-    rosterInputRef.current?.click();
-  }
-
-  async function startRosterExtraction(file: File) {
-    const requestId = rosterRequestIdRef.current + 1;
-    rosterRequestIdRef.current = requestId;
-    const targetClassId = activeClass?.id || '';
-    setRosterModal({ stage: 'reading', rows: [], targetClassId });
-
-    try {
-      const compressed = await compressRosterImage(file);
-      const form = new FormData();
-      form.append('file', compressed.blob, 'roster.jpg');
-
-      const res = await fetch('/api/students/extract-roster', { method: 'POST', body: form });
-      const data = (await res.json().catch(() => null)) as
-        | { ok?: boolean; rows?: RosterExtractedRow[]; error?: string }
-        | null;
-      if (requestId !== rosterRequestIdRef.current) return;
-
-      if (!res.ok) {
-        const message =
-          res.status === 401
-            ? '다시 로그인해 주세요.'
-            : data?.error || '명단을 읽지 못했어요. 잠시 후 다시 시도해 주세요.';
-        setRosterModal({ stage: 'error', rows: [], targetClassId, message });
-        return;
-      }
-
-      const rows = buildRosterRows(Array.isArray(data?.rows) ? data!.rows : [], targetClassId);
-      if (rows.length === 0) {
-        setRosterModal({
-          stage: 'error',
-          rows: [],
-          targetClassId,
-          message: '사진에서 이름을 찾지 못했어요. 명단이 크게 보이게 다시 찍어 주세요.',
-        });
-        return;
-      }
-      setRosterModal({ stage: 'preview', rows, targetClassId });
-    } catch (err) {
-      if (requestId !== rosterRequestIdRef.current) return;
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : '명단을 읽지 못했어요. 잠시 후 다시 시도해 주세요.';
-      setRosterModal({ stage: 'error', rows: [], targetClassId, message });
-    }
-  }
-
-  async function handleRosterFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    await startRosterExtraction(file);
-  }
-
-  function updateRosterRow(
-    key: string,
-    patch: Partial<Pick<RosterEditRow, 'name' | 'parentPhone' | 'checked'>>,
-    recalcCheck: boolean
-  ) {
-    setRosterModal((prev) => {
-      if (!prev || prev.stage !== 'preview') return prev;
-      let rows = prev.rows.map((r) => (r.key === key ? { ...r, ...patch } : r));
-      if (recalcCheck) {
-        const flags = computeRosterDupFlags(rows, prev.targetClassId);
-        rows = rows.map((r) =>
-          r.key === key ? { ...r, checked: !(flags[r.key]?.existing || flags[r.key]?.inList) } : r
-        );
-      }
-      return { ...prev, rows, message: undefined };
-    });
-  }
-
-  function removeRosterRow(key: string) {
-    setRosterModal((prev) => {
-      if (!prev || prev.stage !== 'preview') return prev;
-      return { ...prev, rows: prev.rows.filter((r) => r.key !== key), message: undefined };
-    });
-  }
-
-  function changeRosterClass(classId: string) {
-    setRosterModal((prev) => {
-      if (!prev || prev.stage !== 'preview') return prev;
-      const flags = computeRosterDupFlags(prev.rows, classId);
-      const rows = prev.rows.map((r) => ({
-        ...r,
-        checked: !(flags[r.key]?.existing || flags[r.key]?.inList),
-      }));
-      return { ...prev, targetClassId: classId, rows, message: undefined };
-    });
-  }
-
-  async function handleRosterRegister() {
-    if (!rosterModal || rosterModal.stage !== 'preview') return;
-    const { targetClassId } = rosterModal;
-    const selected = rosterModal.rows
-      .filter((r) => r.checked && r.name.trim().length > 0)
-      .map((r) => ({ name: r.name.trim(), parentPhone: normalizePhone(r.parentPhone) }));
-    if (!targetClassId || selected.length === 0) return;
-
-    const registeredClassName = classList.find((c) => c.id === targetClassId)?.name || '';
-    setRosterModal({ ...rosterModal, stage: 'saving', message: undefined });
-    try {
-      const res = await fetch('/api/students', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ classId: targetClassId, rows: selected }),
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { error?: string } | null;
-        const message = data?.error || '등록하지 못했어요. 잠시 후 다시 시도해 주세요.';
-        setRosterModal({ ...rosterModal, stage: 'preview', message });
-        onToast('명단을 등록하지 못했습니다.');
-        return;
-      }
-      await onRefresh();
-      setRosterModal({
-        stage: 'done',
-        rows: [],
-        targetClassId,
-        registeredCount: selected.length,
-        registeredClassName,
-      });
-    } catch {
-      setRosterModal({
-        ...rosterModal,
-        stage: 'preview',
-        message: '등록하지 못했어요. 잠시 후 다시 시도해 주세요.',
-      });
-      onToast('명단을 등록하지 못했습니다.');
-    }
-  }
-
   async function handleBulkInsert() {
     if (!activeClass || parsedBulkRows.length === 0) return;
     setBulkSaving(true);
@@ -622,34 +390,15 @@ export function TabStudents({
         </div>
         <div className="page-head-actions">
           <button
-            id="roster-photo-open-btn"
-            type="button"
-            className="btn btn-primary"
-            onClick={handleRosterPick}
-          >
-            <Camera size={15} /> 명단 사진 등록
-          </button>
-          <button
             id="bulk-paste-open-btn"
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-primary"
             onClick={() => setShowBulkModal(true)}
           >
-            <ClipboardPaste size={15} /> 명단 일괄 등록
+            <ClipboardPaste size={15} /> 엑셀/명단 붙여넣기
           </button>
         </div>
       </div>
-
-      <input
-        ref={rosterInputRef}
-        id="roster-photo-input"
-        className="roster-file-input"
-        type="file"
-        accept="image/*"
-        aria-label="명단 사진 선택"
-        tabIndex={-1}
-        onChange={handleRosterFileChange}
-      />
 
       {students.length === 0 ? (
         <div className="card empty">
@@ -658,15 +407,12 @@ export function TabStudents({
           </span>
           <div className="empty-title">등록된 학생이 없습니다</div>
           <div className="empty-actions">
-            <button type="button" className="btn btn-primary" onClick={handleRosterPick}>
-              <Camera size={15} /> 명단 사진 등록
-            </button>
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-primary"
               onClick={() => setShowBulkModal(true)}
             >
-              <ClipboardPaste size={15} /> 명단 복붙 등록
+              <ClipboardPaste size={15} /> 엑셀/명단 붙여넣기
             </button>
           </div>
         </div>
@@ -1131,244 +877,13 @@ export function TabStudents({
         </div>
       )}
 
-      {/* 명단 사진 등록 모달 */}
-      {rosterModal && (
-        <div
-          className="modal-backdrop"
-          onClick={() => {
-            if (rosterModal.stage === 'reading' || rosterModal.stage === 'saving') return;
-            setRosterModal(null);
-          }}
-        >
-          <div
-            className="modal roster-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label="명단 사진 등록"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {rosterModal.stage === 'reading' && (
-              <>
-                <div className="modal-head">
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <h2 className="modal-title">명단 사진 등록</h2>
-                  </div>
-                </div>
-                <div className="roster-state" role="status" aria-live="polite">
-                  <span className="roster-state-icon">
-                    <Loader2 size={26} className="spin" />
-                  </span>
-                  <div className="roster-state-title">명단 읽는 중...</div>
-                </div>
-              </>
-            )}
-
-            {rosterModal.stage === 'error' && (
-              <>
-                <div className="modal-head">
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <h2 className="modal-title">명단 사진 등록</h2>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon"
-                    onClick={() => setRosterModal(null)}
-                    aria-label="닫기"
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
-                <div className="roster-state" role="alert">
-                  <span className="roster-state-icon error">
-                    <ImagePlus size={26} />
-                  </span>
-                  <div className="roster-state-title">명단을 읽지 못했어요</div>
-                  <p className="roster-state-desc">
-                    {rosterModal.message || '사진이 선명한지 확인한 뒤 다시 시도해 주세요.'}
-                  </p>
-                  <div className="roster-state-actions">
-                    <button type="button" className="btn btn-secondary" onClick={() => setRosterModal(null)}>
-                      닫기
-                    </button>
-                    <button id="roster-retry-btn" type="button" className="btn btn-primary" onClick={handleRosterPick}>
-                      <Camera size={15} /> 다시 시도
-                    </button>
-                  </div>
-                </div>
-              </>
-            )}
-
-            {rosterModal.stage === 'done' && (
-              <>
-                <div className="modal-head">
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <h2 className="modal-title">명단 사진 등록</h2>
-                    <p className="modal-sub">
-                      {rosterModal.registeredClassName
-                        ? `${rosterModal.registeredClassName}에 등록했어요.`
-                        : '학생 DB에 등록했어요.'}
-                    </p>
-                  </div>
-                </div>
-                <div className="roster-state" role="status">
-                  <span className="roster-state-icon done">
-                    <CheckCircle2 size={28} />
-                  </span>
-                  <div className="roster-state-title">{rosterModal.registeredCount || 0}명을 등록했습니다</div>
-                  <div className="roster-state-actions">
-                    <button id="roster-done-btn" type="button" className="btn btn-primary" onClick={() => setRosterModal(null)}>
-                      확인
-                    </button>
-                  </div>
-                </div>
-              </>
-            )}
-
-            {(rosterModal.stage === 'preview' || rosterModal.stage === 'saving') && (
-              <>
-                <div className="modal-head">
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <h2 className="modal-title">명단 사진 등록</h2>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon"
-                    onClick={() => setRosterModal(null)}
-                    aria-label="닫기"
-                    disabled={rosterModal.stage === 'saving'}
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
-
-                <div className="roster-toolbar">
-                  <label className="roster-class-field" htmlFor="roster-class-select">
-                    <span className="roster-class-label">등록할 반</span>
-                    <select
-                      id="roster-class-select"
-                      className="select"
-                      value={rosterModal.targetClassId}
-                      onChange={(e) => changeRosterClass(e.target.value)}
-                      disabled={rosterModal.stage === 'saving'}
-                    >
-                      {classList.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    id="roster-register-btn"
-                    type="button"
-                    className="btn btn-primary roster-register-btn"
-                    onClick={handleRosterRegister}
-                    disabled={rosterModal.stage === 'saving' || rosterCheckedCount === 0}
-                  >
-                    {rosterModal.stage === 'saving' ? '등록 중…' : `${rosterCheckedCount}명 바로 등록`}
-                  </button>
-                </div>
-
-                {rosterModal.message && (
-                  <div className="roster-inline-msg" role="alert">
-                    {rosterModal.message}
-                  </div>
-                )}
-
-                <div className="modal-body roster-body">
-                  {rosterModal.rows.length === 0 ? (
-                    <div className="roster-empty">남은 학생이 없어요.</div>
-                  ) : (
-                    <div className="roster-list">
-                      {rosterModal.rows.map((row) => {
-                        const flags = rosterDupFlags[row.key] || { existing: false, inList: false };
-                        const isDup = flags.existing || flags.inList;
-                        return (
-                          <div
-                            key={row.key}
-                            className={`roster-row${row.checked ? ' checked' : ''}${isDup ? ' dup' : ''}`}
-                            data-roster-row="true"
-                          >
-                            <label className="roster-check">
-                              <input
-                                type="checkbox"
-                                className="roster-check-input"
-                                checked={row.checked}
-                                disabled={rosterModal.stage === 'saving'}
-                                onChange={(e) => updateRosterRow(row.key, { checked: e.target.checked }, false)}
-                                aria-label={`${row.name || '이름 없는 학생'} 선택`}
-                              />
-                              <span className="roster-check-box" aria-hidden="true">
-                                <Check size={14} />
-                              </span>
-                            </label>
-                            <div className="roster-main">
-                              <div className="roster-fields">
-                                <input
-                                  className="input roster-name-input"
-                                  value={row.name}
-                                  placeholder="이름"
-                                  aria-label="이름"
-                                  disabled={rosterModal.stage === 'saving'}
-                                  onChange={(e) => updateRosterRow(row.key, { name: e.target.value }, true)}
-                                />
-                                <input
-                                  className="input roster-phone-input tabular"
-                                  value={row.parentPhone}
-                                  placeholder="전화번호"
-                                  aria-label="전화번호"
-                                  inputMode="tel"
-                                  disabled={rosterModal.stage === 'saving'}
-                                  onChange={(e) => updateRosterRow(row.key, { parentPhone: e.target.value }, true)}
-                                />
-                              </div>
-                              {isDup && (
-                                <div className="roster-badges">
-                                  <span className="pill pill-amber roster-dup-pill">
-                                    {flags.existing ? '이미 등록됨' : '명단에 중복'}
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-icon roster-remove-btn"
-                              onClick={() => removeRosterRow(row.key)}
-                              aria-label={`${row.name || '학생'} 삭제`}
-                              disabled={rosterModal.stage === 'saving'}
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <div className="modal-foot">
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setRosterModal(null)}
-                    disabled={rosterModal.stage === 'saving'}
-                  >
-                    취소
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* 명단 일괄 등록 모달 */}
       {showBulkModal && (
         <div className="modal-backdrop" onClick={() => setShowBulkModal(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div style={{ minWidth: 0, flex: 1 }}>
-                <h2 className="modal-title">명단 일괄 등록</h2>
+                <h2 className="modal-title">엑셀/명단 붙여넣기</h2>
               </div>
               <button
                 type="button"
@@ -1386,7 +901,7 @@ export function TabStudents({
                 rows={6}
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}
-                placeholder={'예시:\n김민준 010-1111-2222 서술형 꼼꼼함\n이서아\t010-3333-4444\t계산 실수 주의'}
+                placeholder={'엑셀에서 복사한 명단을 그대로 붙여넣으세요. 탭·쉼표·공백으로 구분합니다.\n예시:\n김민준\t010-1111-2222\t서술형 꼼꼼함\n이서아, 010-3333-4444, 계산 실수 주의'}
               />
 
               {parsedBulkRows.length > 0 && (

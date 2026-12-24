@@ -1,6 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
 import { anonymizePii, restorePii } from './pii';
-import { normalizePhone, RosterExtractedRow } from './roster';
 import {
   DifficultyThresholds,
   Exam,
@@ -31,7 +30,6 @@ import {
  */
 export const GEMINI_MODELS = {
   parse: ['gemini-4-helium', 'gemini-3.8-flash'],
-  roster: ['gemini-4-helium', 'gemini-3.8-flash'],
   analysis: ['gemini-4-helium', 'gemini-3.8-flash'],
   sms: ['gemini-3.5-flash-lite'],
 } as const;
@@ -226,77 +224,6 @@ export async function parseExamPdfMetadata(params: {
     usedGemini: false,
     questions: templates[params.subject] || templates.math,
   };
-}
-
-/** 명단 사진에서 뽑은 이름·전화번호만 정리 (헤더 줄/빈 줄 제거) */
-function normalizeRosterRows(rawList: unknown[]): RosterExtractedRow[] {
-  const rows: RosterExtractedRow[] = [];
-  const headerWords = new Set([
-    '이름',
-    '성명',
-    '학생명',
-    '연락처',
-    '전화번호',
-    '휴대폰',
-    '휴대폰번호',
-    '번호',
-    'name',
-    'phone',
-    'tel',
-  ]);
-
-  for (const item of rawList) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-    const obj = item as Record<string, unknown>;
-    const name = String(obj.name ?? obj.studentName ?? obj['이름'] ?? '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    const rawPhone = obj.parentPhone ?? obj.phone ?? obj.phoneNumber ?? obj['전화번호'] ?? obj['연락처'] ?? '';
-    const parentPhone = normalizePhone(String(rawPhone ?? ''));
-    if (!name && !parentPhone) continue;
-    if (!parentPhone && (headerWords.has(name) || headerWords.has(name.toLowerCase()))) continue;
-    rows.push({ name, parentPhone });
-    if (rows.length >= 120) break;
-  }
-  return rows;
-}
-
-/**
- * 명단 사진(종이 명단·출석부·엑셀 화면 등)에서 이름과 전화번호만 추출
- * - 원본 이미지 버퍼는 이 함수가 끝나면 호출부에서 즉시 폐기합니다(보관 금지).
- */
-export async function extractRosterFromImage(params: {
-  imageBuffer: Buffer;
-  mimeType: string;
-}): Promise<{ rows: RosterExtractedRow[]; modelUsed: string } | null> {
-  const client = getGeminiClient();
-  if (!client) return null;
-
-  const base64 = params.imageBuffer.toString('base64');
-  const prompt = `당신은 한국 학원 강사의 학생 명단 사진을 정리하는 도구입니다.
-첨부된 사진(인쇄물, 손글씨, 엑셀·표 화면, 출석부 등 어떤 형태든)에서 학생의 "이름"과 "전화번호"만 빠짐없이 추출하세요.
-
-규칙:
-1. 학생 한 명을 {"name":"이름","parentPhone":"전화번호"} 객체 하나로 만들고, 사진에 나온 순서대로 JSON 배열에 담으세요.
-2. 이름과 전화번호 외의 정보(학교, 학년, 성별, 메모, 주소, 번호표 등)는 절대 추출하지 말고 다른 필드도 만들지 마세요.
-3. "이름", "성명", "연락처", "전화번호", "번호" 같은 표 머리글 줄은 학생으로 넣지 마세요.
-4. 전화번호가 없는 줄은 parentPhone을 빈 문자열("")로 두세요.
-5. 숫자 오인식에 주의하세요. 0/O, 1/l/I, 8/B, 5/S, 6/G를 구분하고 보이는 숫자를 정확히 옮기세요. 전화번호는 010-1234-5678 형태로 정리하세요.
-6. 사진이 기울어져 있거나 글씨가 조금 흐려도 읽을 수 있는 만큼 정확히 읽으세요. 확실히 읽을 수 없는 값은 추측하지 말고 빈 문자열로 두세요.
-7. 반드시 순수 JSON 배열만 출력하세요. 설명 문장이나 코드 펜스를 붙이지 마세요.
-
-예: [{"name":"김민준","parentPhone":"010-1234-5678"},{"name":"이서아","parentPhone":""}]`;
-
-  const result = await generateTextWithFallback(client, GEMINI_MODELS.roster, [
-    { text: prompt },
-    { inlineData: { mimeType: params.mimeType, data: base64 } },
-  ]);
-  if (!result) return null;
-
-  const parsed = extractJsonArray(result.text);
-  if (!parsed) return null;
-
-  return { rows: normalizeRosterRows(parsed), modelUsed: result.modelUsed };
 }
 
 /**
